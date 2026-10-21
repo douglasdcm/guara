@@ -18,15 +18,11 @@ ifeq ($(firstword $(MAKECMDGOALS)),test)
   $(eval $(TEST_ARGS):;@:)
 endif
 test: linter
-	tox -e unittest -- ./tests $(TEST_ARGS)
+	tox -e unittest -- $(TEST_ARGS)
 
 ## Run the linter check via tox
 linter:
 	tox -e linter
-
-## Run full validation suite (all unit tests and linters via tox)
-tox:
-	tox
 
 # Run all commands in sequence
 all: install tox
@@ -36,7 +32,6 @@ help:
 	@echo "  make install             - Setup venv and install dependencies"
 	@echo "  make test                - Run unit tests using pytest. E.g: make test -- -k 'foo'"
 	@echo "  make linter              - Run linter via tox"
-	@echo "  make tox                 - Run entire test and linter suite via tox"
 	@echo "  make all                 - Run all commands"
 
 .PHONY: help install install-pre-commit test test-tox linter tox
