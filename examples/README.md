@@ -16,10 +16,6 @@ This example shows how to use Guará for API testing. It demonstrates how to str
 
 # Test Automation usage
 
-## [beautiful_soup](beautiful_soup/README.md)
-
-Parse a local HTML fixture with Beautiful Soup and assert the extracted headings using Guará.
-
 ## crawler
 
 This module demonstrates how to use Guará to automate data extraction workflows. It focuses on navigating systems, collecting structured information, and validating extracted results using transactions and assertions. It shows how Guará can be used beyond testing, acting as an automation tool for crawling and processing data.

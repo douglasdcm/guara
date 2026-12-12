@@ -1,3 +1,5 @@
+from bs4 import BeautifulSoup
+
 from guara import it
 from guara.application import Application
 
@@ -13,6 +15,7 @@ SAMPLE = """
 
 
 if __name__ == "__main__":
-    Application().at(ReadHeadings, html=SAMPLE).asserts(
+    driver = BeautifulSoup(SAMPLE, "html.parser")
+    Application(driver).at(ReadHeadings).asserts(
         it.IsEqualTo, ["Getting started", "Testing locally"]
     )
