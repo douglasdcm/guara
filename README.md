@@ -57,7 +57,7 @@ def test_sample_web_page():
     app = Application(webdriver.Chrome())
     app.given(OpenApp, url="https://anyhost.com/")
     app.when(ChangeToPortuguese).expects(it.IsEqualTo, CONTENT_IN_PORTUGUESE)
-    app.when(NavigateToInfoPage).then(it.Contains, "This project was born")
+    app.when(NavigateToInfoPage).then(it.Contains, "This demo application shows")
     app.execute(CloseApp)
 ```
 

@@ -16,7 +16,7 @@ from guara.utils import is_dry_run
 FILE_PATH = Path(__file__).parent.resolve()
 
 
-class TestVpmTransaction:
+class TestJobMatchTransactions:
     def setup_method(self, method):
         driver = None
         if not is_dry_run():
@@ -32,12 +32,12 @@ class TestVpmTransaction:
     def teardown_method(self, method):
         self._app.at(setup.CloseApp)
 
-    def test_vpm_transaction_chain(self):
+    def test_job_match_transaction_chain(self):
         text = "software testing"
-        restricted_similariy = "Similarity 10.7%"
-        expanded_similarity = "Similarity 15.4%"
-        content_in_english = "Content of curriculum"
-        content_in_portuguese = "Conteúdo do currículo"
+        restricted_similariy = "Best match: 87%"
+        expanded_similarity = "Best match: 64%"
+        content_in_english = "Curriculum text"
+        content_in_portuguese = "Texto do currículo"
 
         self._app.at(home.ChangeToPortuguese).asserts(
             it.IsEqualTo, content_in_portuguese
@@ -46,13 +46,15 @@ class TestVpmTransaction:
         self._app.at(info.NavigateTo).asserts(
             it.Contains,
             (
-                "This project was born from the will of its collaborators to help"
-                " people to find jobs more easily."
+                "This demo application shows how Guará transactions can drive a"
+                " small job-matching site."
             ),
         )
         self._app.at(home.NavigateTo).asserts(it.IsEqualTo, content_in_english)
         self._app.at(contact.NavigateTo).asserts(
-            it.IsEqualTo, "Contact us. We would be happy to answer your questions."
+            it.IsEqualTo,
+            "Questions? This demo is part of the Guará examples and does not"
+            " collect any data.",
         )
         self._app.at(home.NavigateTo).asserts(it.IsEqualTo, content_in_english)
         self._app.at(
@@ -84,26 +86,28 @@ def setup_application():
     app.at(setup.CloseApp, screenshot_filename="./captures/guara-my-picture")
 
 
-def test_vpm_transaction_builder(setup_application):
+def test_job_match_transaction_builder(setup_application):
     app: Application = setup_application
     text = "software testing"
-    restricted_similariy = "Similarity 10.7%"
-    expanded_similarity = "Similarity 15.4%"
-    content_in_english = "Content of curriculum"
-    content_in_portuguese = "Conteúdo do currículo"
+    restricted_similariy = "Best match: 87%"
+    expanded_similarity = "Best match: 64%"
+    content_in_english = "Curriculum text"
+    content_in_portuguese = "Texto do currículo"
 
     app.at(home.ChangeToPortuguese).asserts(it.IsEqualTo, content_in_portuguese).at(
         home.ChangeToEnglish
     ).asserts(it.IsEqualTo, content_in_english).at(info.NavigateTo).asserts(
         it.Contains,
         (
-            "This project was born from the will of its collaborators to"
-            " help people to find jobs more easily."
+            "This demo application shows how Guará transactions can drive a"
+            " small job-matching site."
         ),
     ).at(home.NavigateTo).asserts(it.IsEqualTo, content_in_english).at(
         contact.NavigateTo
     ).asserts(
-        it.IsEqualTo, "Contact us. We would be happy to answer your questions."
+        it.IsEqualTo,
+        "Questions? This demo is part of the Guará examples and does not"
+        " collect any data.",
     ).at(home.NavigateTo).asserts(it.IsEqualTo, content_in_english).at(
         home.DoRestrictedSearch, text=text, wait_for=restricted_similariy
     ).asserts(it.IsEqualTo, restricted_similariy).at(home.NavigateTo).asserts(
