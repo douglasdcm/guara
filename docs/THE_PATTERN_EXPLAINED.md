@@ -45,7 +45,7 @@ def test_sample_web_page():
     )
     app.at(home.ChangeToPortuguese).asserts(it.IsEqualTo, content_in_portuguese)
     app.at(home.ChangeToEnglish).asserts(IsEqualto, content_in_english)
-    app.at(info.NavigateTo).asserts(it.Contains, "This project was born")
+    app.at(info.NavigateTo).asserts(it.Contains, "This demo application shows")
     app.at(setup.CloseApp)
 ```
 - `it` is the module which contains the concrete assertions.
