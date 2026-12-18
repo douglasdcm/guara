@@ -37,7 +37,13 @@ Output
 ```
 
 ## Building documentation
+
+From the repository root, install the documentation dependencies and build
+the HTML pages:
+
 ```bash
-cd doc
-rm -rf _build/; make html; xdg-open _build/html/index.html
+python -m pip install -r docs/requirements.txt
+python -m sphinx -M html docs docs/_build
 ```
+
+Open `docs/_build/html/index.html` in your browser.

@@ -1,7 +1,9 @@
 This Python script scrapes flight arrival data from the AENA (Spanish airport authority) website for a list of predefined airports. It automates browser interactions using Selenium, extracts flight data using BeautifulSoup, and saves the information to a JSON file for historical reference.
 
-```
-# Python3.11
+Install Chrome, then run these commands from the repository root with Python 3.11:
+
+```sh
+python -m pip install -r examples/crawler/requirements.txt
 python examples/crawler/main.py
 ```
 

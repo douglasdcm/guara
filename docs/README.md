@@ -4,7 +4,7 @@
 
 <img src=https://github.com/douglasdcm/guara/raw/main/docs/images/guara.jpg width="300" height="300" />
 
-Photo by <a href="https://unsplash.com/@matcfelipe?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Mateus Campos Felipe</a> on <a href="https://unsplash.com/photos/red-flamingo-svdE4f0K4bs?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Unsplash</a>
+Photo by <a href="https://unsplash.com/@matcfelipe?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Mateus Campos Felipe</a> on <a href="https://unsplash.com/photos/red-flamingo-svdE4f0K4bs?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Unsplash</a>, used under the <a href="https://unsplash.com/license">Unsplash License</a>.
 
 ---
 
@@ -65,7 +65,7 @@ def test_sample_web_page():
     app = Application(webdriver.Chrome())
     app.given(OpenApp, url="https://anyhost.com/")
     app.when(ChangeToPortuguese).expects(it.IsEqualTo, CONTENT_IN_PORTUGUESE)
-    app.when(NavigateToInfoPage).then(it.Contains, "This project was born")
+    app.when(NavigateToInfoPage).then(it.Contains, "This demo application shows")
     app.execute(CloseApp)
 ```
 

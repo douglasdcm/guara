@@ -1,7 +1,16 @@
-```bash
-python main.py
+# Beautiful Soup example
 
-# OUTPUT
-2026-10-20 00:09:49.180 INFO Transaction 'NavigateToPage' succeded.
-2026-10-20 00:09:49.180 INFO {'transaction': 'NavigateToPage', 'parameters': [{}], 'return': '<!DOCTYPE html>\n<html lang="en">\n<head>\n\t<meta charset="UTF-8">\n\t<title>Quotes to Scrape</title>\n    <link rel="stylesheet" href="/static/bootstrap.min.css">\n    <link rel="stylesheet" href="/static/main.css">\n    \n    \n</head>\n<body>\n    <div class="container">\n        <div class="row header-box">\n            <div class="col-md-8">\n                <h1>\n                    <a href="/" style="text-decoration: none">Quotes to Scrape</a>\n                </h1>\n            </div>\n            <div class="col-md-4">\n                <p>\n                \n                    <a href="/login">Login</a>\n                \n                </p>\n            </div>\n        </div>\n    \n\n<div class=
+The example parses a fixed HTML snippet and passes the Beautiful Soup document
+to Guará as the application driver. A transaction reads the article headings,
+and a Guará assertion checks the extracted values and order.
+No browser, web server, or external site is needed.
+
+From the repository root, in an activated virtual environment:
+
+```sh
+python -m pip install . beautifulsoup4
+python -m examples.crawler.beautiful_soup
 ```
+
+The assertion passes when the result is `["Getting started", "Testing locally"]`.
+The heading outside the article is not included.
