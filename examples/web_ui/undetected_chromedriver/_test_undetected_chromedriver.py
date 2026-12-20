@@ -9,7 +9,7 @@ from pytest import mark
 from examples.web_ui.undetected_chromedriver import actions, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
 @mark.skip(
@@ -18,7 +18,7 @@ from guara.utils import is_dry_run
 class TestUndetectedChromeDriver:
     def setup_method(self, method):
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             driver = uc.Chrome(headless=True)
         self._app = Application(driver)
         self._app._driver = self._app.at(setup.OpenBrowserTransaction)._driver

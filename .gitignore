@@ -3,7 +3,7 @@ report.html
 *.sqlite
 **/*.db
 .vscode
-data*
+data/
 .stestr
 captures
 

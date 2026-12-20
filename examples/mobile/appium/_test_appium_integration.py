@@ -11,10 +11,10 @@ from setup import CloseAppiumApp, OpenAppiumApp
 
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
-@mark.skipif(not is_dry_run(), reason="Dry run is disabled")
+@mark.skipif(not GUARA_DRY_RUN, reason="Dry run is disabled")
 class TestAppiumIntegration:
     def setup_method(self, method):
         # Lazy import to avoid installation of the library
@@ -31,7 +31,7 @@ class TestAppiumIntegration:
             "goog:chromeOptions": {"args": ["--headless"]},
         }
         self.driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             from appium import webdriver
 
             self.driver = webdriver.Remote(

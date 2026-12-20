@@ -8,10 +8,10 @@ from pytest import mark
 from examples.linux_desktop.rpa_python import home, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
-@mark.skipif(not is_dry_run(), reason="Dry run is disabled")
+@mark.skipif(not GUARA_DRY_RUN, reason="Dry run is disabled")
 class TestRPAIntegration:
     """
     TestRPAIntegration is a test class for integrating RPA for Python with a local application.
@@ -20,7 +20,7 @@ class TestRPAIntegration:
     def setup_method(self, method):
 
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             import rpa as r
 
             driver = r

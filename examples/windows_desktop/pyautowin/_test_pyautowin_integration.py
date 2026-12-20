@@ -8,10 +8,10 @@ from pytest import mark
 from examples.windows_desktop.pyautowin import home, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
-@mark.skipif(not is_dry_run(), reason="Dry run is disabled")
+@mark.skipif(not GUARA_DRY_RUN, reason="Dry run is disabled")
 class TestPyAutoWinIntegration:
     """
     TestPyAutoWinIntegration is a test class for integrating PyAutoWin with a local application.
@@ -19,7 +19,7 @@ class TestPyAutoWinIntegration:
 
     def setup_method(self, method):
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             # Lazy import as PyAutoWin needs Windows OS resources
             import pyautowin
 

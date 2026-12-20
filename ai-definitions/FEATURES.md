@@ -130,10 +130,10 @@ retry_on_exceptions
 inspect:
 
 ```text
-tests/unit_test/test_transaction_pacing_time.py
-tests/unit_test/test_transaction_retries_on_faliure.py
-tests/unit_test/test_transaction_retry_on_exceptions.py
-tests/unit_test/test_application_retry_on_exceptions.py
+tests/unit_test/test_transaction_policy_pacing_time.py
+tests/unit_test/test_transaction_policy_retries_on_faliure.py
+tests/unit_test/test_transaction_policy_retry_on_exceptions.py
+tests/unit_test/test_application_policy_retry_on_exceptions.py
 ```
 
 Test:

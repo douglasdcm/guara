@@ -11,16 +11,16 @@ from selenium import webdriver
 from examples.web_ui.caqui.synchronous import home, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
-@mark.skipif(not is_dry_run(), reason="Dry run is disabled")
+@mark.skipif(not GUARA_DRY_RUN, reason="Dry run is disabled")
 class TestSyncTransaction:
     @fixture(scope="function")
     def setup_test(self):
         file_path = Path(__file__).parent.parent.parent.resolve()
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             options = webdriver.ChromeOptions()
             options.add_argument("--headless=new")
             driver = webdriver.Chrome(options=options)

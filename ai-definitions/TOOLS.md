@@ -28,16 +28,20 @@ Current structure:
 
 ```text
 guara/
+├── __init__.py
 ├── abstract_transaction.py
 ├── application.py
 ├── assertion.py
 ├── constants.py
 ├── guara.py
 ├── it.py
+├── masking.py
+├── policy.py
 ├── transaction.py
 ├── utils.py
 │
 ├── asynchronous/
+│   ├── __init__.py
 │   ├── abstract_transaction.py
 │   ├── application.py
 │   ├── assertion.py
@@ -46,8 +50,10 @@ guara/
 │   └── transaction.py
 │
 └── cli/
+    ├── __init__.py
     ├── main.py
     └── commands/
+        ├── __init__.py
         └── replay.py
 ```
 
@@ -92,11 +98,21 @@ Contains assertion-related framework behavior.
 
 Contains framework constants and environment-derived configuration.
 
+### `masking.py`
+
+Contains shared masking and sanitization helpers for sensitive parameters,
+execution history, logs, and exception messages.
+
 ### `utils.py`
 
 Contains reusable framework utilities.
 
 Do not move unrelated functionality into `utils.py` merely because it is convenient.
+
+### `policy.py`
+
+Contains policy configuration, validation, and precedence resolution for
+transactions and applications.
 
 ### `guara.py`
 
