@@ -1,5 +1,7 @@
 # What's New
-## Framework Reliability Fixes
+## 0.0.26rc5
+
+### Framework Reliability Fixes
 
 This release focuses on correctness and backward-compatible fixes across
 transaction execution, assertions, sensitive data handling, contracts,
@@ -90,7 +92,6 @@ policies, history/replay, asynchronous execution, and logging.
 * Not supported (deferred): contracts, undo, execution history/replay, and full
   retry/continue/abort/rollback/pacing policy behavior.
 
-## 0.0.26rc5
 - Integrate Bakery example with LLM
 - Add examples of Beautiful Soup 
 ## 0.0.26rc4
