@@ -105,24 +105,27 @@ class ChangeToPortuguese(AbstractTransaction):
 - Use built-in assertions like `it.IsEqualTo`, `it.Contains`, and more to validate outcomes.
 
 ### 3. **Policies**
-- `Policy` for controlling transaction execution behavior..
+- `TransactionPolicy` and `ApplicationPolicy` control execution behavior, with explicit `None` precedence from transaction → application → environment/default.
 
 ### 4. **Contracts**
-- Transactions can declare conditions that must be satisfied before and after execution.
+- Transactions can declare `requires` preconditions and `ensures` postconditions. Contract failures raise `ContractError` subclasses (`PreconditionError` and `PosconditionError`) with the original exception as `__cause__`.
 
 ### 5. **Masking sensitive data**
-- Sensitive data in parameters partially named as `secret`, `password` or `mask` are masked in logs.
+- Parameters whose keys contain `secret`, `password`, `mask`, `token`, or `api_key` (case-insensitively) are recursively masked in logs and execution history. Exception messages and non-serializable representations are sanitized, and original values passed to transactions remain unchanged.
 
 ### 6. **Command Line (CLI)**
-- Guará provides a command-line interface for managing and executing transaction workflows.
+- Guará provides a command-line interface for managing and executing transaction workflows, including replay with required `--file`, resume by default (`--no-resume` to disable), and JSON parameter overrides.
 
-### 7. **Cross-Driver Compatibility**
+### 7. **Logging**
+- Importing `guara` does not change host logging configuration. Call `guara.configure_logging()` to opt in to Guará's default format; `GUARA_DISABLE_LOGS=true` is scoped to the `guara` logger.
+
+### 8. **Cross-Driver Compatibility**
 - Works with Selenium and can be adapted to other web drivers.
 
-### 8. **Asynchronous Execution**
-- Supports asynchronous operations for modern web applications.
+### 9. **Asynchronous Execution**
+- Supports asynchronous operations for modern web applications, including the full assertion catalog, fluent aliases, and dry-run/disable policies. Contracts, undo, history/replay, and full retry/abort/rollback/pacing policies remain synchronous-only.
 
-### 9. **ChatGPT Assistance**
+### 10. **ChatGPT Assistance**
 - Leverage AI to generate or debug transactions.
 
 ---

@@ -1,87 +1,122 @@
-# Policeis – Quick Reference
+# Policies – Quick Reference
+
+Policies centralize transaction execution configuration. Use
+`TransactionPolicy` on transactions and `ApplicationPolicy` (or
+`TransactionPolicy`) on `Application`.
+
 ## Execution Policy
 
-`TransactionPolicy` centralizes transaction execution configuration such as pacing, retries, retryable exceptions, and dry-run behavior.
-
 ```python
+from guara.policy import TransactionPolicy
+
+
 class MyTransaction(AbstractTransaction):
-    policy = TransactionPolicy(
+    execution_policy = TransactionPolicy(
         pacing_time=1,
-        retries=3,
-        retry_on_exceptions=(SomeException,),
+        retries_on_failure=3,
+        retry_on_exceptions=(TimeoutError,),
     )
 
     def do(self, **kwargs):
         return result
 ```
 
-Policies can also be configured at the `Application` level.
+Policies can also be configured at the `Application` level:
+
+```python
+from guara.policy import ApplicationPolicy
+
+
+Application(
+    execution_policy=ApplicationPolicy(
+        dry_run=True,
+        retry_on_exceptions=(ConnectionError,),
+    )
+)
+```
+
+Precedence is resolved field by field: transaction value (when not `None`) →
+application value (when not `None`) → environment/global default. Explicit
+`False` and empty tuples such as `retry_on_exceptions=()` are honored.
 
 ## Dry Run
 
-A transaction can be executed in dry-run mode to evaluate the workflow without performing its real side effects.
+Dry-run mode skips `do()` for the transaction.
 
 ```python
-app.when(MyTransaction, dry_run=True)
+class MyTransaction(AbstractTransaction):
+    execution_policy = TransactionPolicy(
+        dry_run=True,
+        return_on_dry_run="preview",
+    )
 ```
 
-Dry-run behavior can also be controlled through the execution policy.
+`return_on_dry_run` is assigned to `Application.result`; when it is an
+exception instance, that exception is raised instead. Chained assertions are
+suppressed for dry-run and disabled transactions.
 
-Dry run is different from disabling a transaction: a dry run executes the transaction according to its dry-run behavior, while a disabled transaction is not executed.
+Dry run is different from disabling a transaction: disabled transactions are
+also skipped and recorded as skipped in history, while dry-run transactions
+may provide a configured result.
 
 ## Disable Transaction
 
-A transaction can be disabled when its execution should be skipped.
-
 ```python
 class MyTransaction(AbstractTransaction):
-    enabled = False
+    execution_policy = TransactionPolicy(disable=True)
 ```
 
-This is useful for optional, environment-specific, or temporarily disabled workflow steps.
+Application-wide disable:
+
+```python
+Application(execution_policy=ApplicationPolicy(disable=True))
+```
 
 ## Pacing
 
-`pacing_time` controls the delay between transaction executions.
+`pacing_time` controls the delay between retry attempts.
 
 ```python
 class MyTransaction(AbstractTransaction):
-    policy = TransactionPolicy(
+    execution_policy = TransactionPolicy(
         pacing_time=2,
+        retries_on_failure=3,
     )
 ```
-
-Use pacing when interacting with external systems that require controlled execution rates.
 
 ## Retries
 
-Transactions can retry failed executions according to their execution policy.
+Transactions retry failed executions according to their execution policy.
 
 ```python
 class MyTransaction(AbstractTransaction):
-    policy = TransactionPolicy(
-        retries=3,
-    )
-```
-
-Retryable exceptions can be restricted:
-
-```python
-class MyTransaction(AbstractTransaction):
-    policy = TransactionPolicy(
-        retries=3,
+    execution_policy = TransactionPolicy(
+        retries_on_failure=3,
         retry_on_exceptions=(TimeoutError,),
     )
 ```
 
-Retries should generally be used with idempotent operations.
+An empty `retry_on_exceptions=()` explicitly disables retries even when the
+application or environment enables them. Retries should generally be used with
+idempotent operations.
+
+## Failure Handling
+
+- `continue_on_exceptions`: suppresses matching failures, logs a warning,
+  returns the `Application` for chaining, and finalizes history as failed.
+- `abort_on_exceptions`: logs an error, finalizes history as failed, runs
+  rollback when `rollback_on_failure` is enabled, and re-raises.
+- `rollback_on_failure`: calls `undo()` for the failed transaction when
+  configured.
 
 ## Application-Level Policy
 
-Execution policies can be configured at the `Application` level to provide default execution behavior for its transactions.
-
-This allows execution concerns to be configured separately from the transaction's business intent.
-
 ```python
-Application(execution_policy=ApplicationPolicy(disable=True)).given(...)
+Application(
+    execution_policy=ApplicationPolicy(
+        retries_on_failure=2,
+        retry_on_exceptions=(PermissionError,),
+        disable=False,
+    )
+).given(MyTransaction)
 ```

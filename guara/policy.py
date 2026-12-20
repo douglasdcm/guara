@@ -56,7 +56,7 @@ class ApplicationPolicy:
         self._validate_retries_on_failure()
 
     @property
-    def __name__(self) -> property:
+    def __name__(self) -> str:
         """
         The name of the policy
 
@@ -104,74 +104,46 @@ class ApplicationPolicy:
         )
         self.rollback_on_failure = None
 
-    def _validate_continue_on_exceptions(self):
-        if self.continue_on_exceptions is None:
+    def _validate_exception_tuple(self, field_name: str) -> None:
+        value = getattr(self, field_name)
+        if value is None:
             return
 
         message = (
-            f"Invalid value in 'continue_on_exceptions' in policy '{self.__name__}'."
+            f"Invalid value in '{field_name}' in policy '{self.__name__}'."
             " Resetting to 'None'."
         )
 
-        if not isinstance(self.continue_on_exceptions, tuple):
+        if not isinstance(value, tuple):
             LOGGER.warning(message)
-            self.continue_on_exceptions = None
+            setattr(self, field_name, None)
             return
 
-        try:
-            if not all(isinstance(e(), Exception) for e in self.continue_on_exceptions):
-                LOGGER.warning(message)
-                self.continue_on_exceptions = None
-        except TypeError:
-            self.continue_on_exceptions = None
+        if not all(
+            isinstance(exception, type) and issubclass(exception, Exception)
+            for exception in value
+        ):
+            LOGGER.warning(message)
+            setattr(self, field_name, None)
+
+    def _validate_continue_on_exceptions(self):
+        self._validate_exception_tuple("continue_on_exceptions")
 
     def _validate_abort_on_exceptions(self):
-        if self.abort_on_exceptions is None:
-            return
-
-        message = (
-            f"Invalid value in 'abort_on_exceptions' in policy '{self.__name__}'."
-            " Resetting to 'None'."
-        )
-
-        if not isinstance(self.abort_on_exceptions, tuple):
-            LOGGER.warning(message)
-            self.abort_on_exceptions = None
-            return
-
-        try:
-            if not all(isinstance(e(), Exception) for e in self.abort_on_exceptions):
-                LOGGER.warning(message)
-                self.abort_on_exceptions = None
-        except TypeError:
-            self.abort_on_exceptions = None
+        self._validate_exception_tuple("abort_on_exceptions")
 
     def _validate_retry_on_exceptions(self):
-        if self.retry_on_exceptions is None:
-            return
-
-        message = (
-            f"Invalid value in 'retry_on_exceptions' in policy '{self.__name__}'."
-            " Resetting to 'None'."
-        )
-
-        if not isinstance(self.retry_on_exceptions, tuple):
-            LOGGER.warning(message)
-            self.retry_on_exceptions = None
-            return
-
-        try:
-            if not all(isinstance(e(), Exception) for e in self.retry_on_exceptions):
-                LOGGER.warning(message)
-                self.retry_on_exceptions = None
-        except TypeError:
-            self.retry_on_exceptions = None
+        self._validate_exception_tuple("retry_on_exceptions")
 
     def _validate_retries_on_failure(self):
         if self.retries_on_failure is None:
             return
 
-        if isinstance(self.retries_on_failure, int) and self.retries_on_failure >= 0:
+        if (
+            isinstance(self.retries_on_failure, int)
+            and not isinstance(self.retries_on_failure, bool)
+            and self.retries_on_failure >= 0
+        ):
             return
 
         LOGGER.warning(
@@ -184,7 +156,11 @@ class ApplicationPolicy:
         if self.pacing_time is None:
             return
 
-        if isinstance(self.pacing_time, int) and self.pacing_time >= 0:
+        if (
+            isinstance(self.pacing_time, int)
+            and not isinstance(self.pacing_time, bool)
+            and self.pacing_time >= 0
+        ):
             return
 
         LOGGER.warning(
@@ -204,7 +180,7 @@ class TransactionPolicy(ApplicationPolicy):
     """(Any) Value returned in case dry run is enabled. Prevents break the execution."""
 
     @property
-    def __name__(self) -> property:
+    def __name__(self) -> str:
         """
         The name of the policy
 
@@ -216,3 +192,25 @@ class TransactionPolicy(ApplicationPolicy):
     def to_dict(self) -> dict[str, Any]:
         """Returns the transaction execution as a dictionary."""
         return asdict(self)
+
+
+def resolve_policy_value(
+    transaction_policy: ApplicationPolicy | None,
+    application_policy: ApplicationPolicy | None,
+    field_name: str,
+    default: Any = None,
+) -> Any:
+    """
+    Resolves a policy field using explicit ``None`` precedence.
+
+    Transaction-level values override application-level values, and
+    application-level values override defaults. Falsey values such as
+    ``False`` and empty tuples are treated as explicit values.
+    """
+    for policy in (transaction_policy, application_policy):
+        if policy is None:
+            continue
+        value = getattr(policy, field_name, None)
+        if value is not None:
+            return value
+    return default

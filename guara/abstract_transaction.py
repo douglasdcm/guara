@@ -10,6 +10,7 @@ web transactions in an automated browser.
 
 from __future__ import annotations
 
+import copy
 from logging import Logger, getLogger
 from typing import Any, NoReturn
 
@@ -47,9 +48,13 @@ class AbstractTransaction:
 
     def __init__(self, driver: Any = None):
         self._driver: Any = driver
+        self.requires = list(getattr(self, "requires", None) or [])
+        self.ensures = list(getattr(self, "ensures", None) or [])
+        policy = getattr(self, "execution_policy", None) or TransactionPolicy()
+        self.execution_policy = copy.copy(policy)
 
     @property
-    def __name__(self) -> property:
+    def __name__(self) -> str:
         """
         The name of the transaction
 

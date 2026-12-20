@@ -25,7 +25,8 @@ class IsEqualTo(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert actual == expected, f"Expected '{expected}' but got '{actual}'"
+        if actual != expected:
+            raise AssertionError(f"Expected '{expected}' but got '{actual}'")
 
 
 class IsNotEqualTo(IAssertion):
@@ -38,7 +39,8 @@ class IsNotEqualTo(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert actual != expected, f"Did not expect '{expected}'"
+        if actual == expected:
+            raise AssertionError(f"Did not expect '{expected}'")
 
 
 class IsTrue(IAssertion):
@@ -50,7 +52,8 @@ class IsTrue(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert bool(actual) is True, f"Expected True but got '{actual}'"
+        if bool(actual) is not True:
+            raise AssertionError(f"Expected True but got '{actual}'")
 
 
 class IsFalse(IAssertion):
@@ -62,7 +65,8 @@ class IsFalse(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert bool(actual) is False, f"Expected False but got '{actual}'"
+        if bool(actual) is not False:
+            raise AssertionError(f"Expected False but got '{actual}'")
 
 
 class IsNone(IAssertion):
@@ -74,7 +78,8 @@ class IsNone(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert actual is None, f"Expected None but got '{actual}'"
+        if actual is not None:
+            raise AssertionError(f"Expected None but got '{actual}'")
 
 
 class IsNotNone(IAssertion):
@@ -86,7 +91,8 @@ class IsNotNone(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert actual is not None, "Expected value not to be None"
+        if actual is None:
+            raise AssertionError("Expected value not to be None")
 
 
 class IsEmpty(IAssertion):
@@ -98,7 +104,8 @@ class IsEmpty(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert len(actual) == 0, f"Expected empty but got '{actual}'"
+        if len(actual) != 0:
+            raise AssertionError(f"Expected empty but got '{actual}'")
 
 
 class IsNotEmpty(IAssertion):
@@ -110,7 +117,8 @@ class IsNotEmpty(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert len(actual) > 0, "Expected non-empty collection"
+        if len(actual) <= 0:
+            raise AssertionError("Expected non-empty collection")
 
 
 class HasLength(IAssertion):
@@ -123,9 +131,8 @@ class HasLength(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert len(actual) == expected, (
-            f"Expected length {expected} but got {len(actual)}"
-        )
+        if len(actual) != expected:
+            raise AssertionError(f"Expected length {expected} but got {len(actual)}")
 
 
 class Contains(IAssertion):
@@ -138,7 +145,8 @@ class Contains(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert expected in actual, f"Expected '{expected}' to be in '{actual}'"
+        if expected not in actual:
+            raise AssertionError(f"Expected '{expected}' to be in '{actual}'")
 
 
 class DoesNotContain(IAssertion):
@@ -147,7 +155,8 @@ class DoesNotContain(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert expected not in actual, f"Did not expect '{expected}' in '{actual}'"
+        if expected in actual:
+            raise AssertionError(f"Did not expect '{expected}' in '{actual}'")
 
 
 class ContainsAll(IAssertion):
@@ -157,7 +166,8 @@ class ContainsAll(IAssertion):
 
     def asserts(self, actual, expected):
         missing = [item for item in expected if item not in actual]
-        assert not missing, f"Missing items: {missing}"
+        if missing:
+            raise AssertionError(f"Missing items: {missing}")
 
 
 class ContainsAny(IAssertion):
@@ -166,9 +176,8 @@ class ContainsAny(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert any(item in actual for item in expected), (
-            f"None of {expected} found in {actual}"
-        )
+        if not any(item in actual for item in expected):
+            raise AssertionError(f"None of {expected} found in {actual}")
 
 
 class IsGreaterThan(IAssertion):
@@ -177,7 +186,8 @@ class IsGreaterThan(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert actual > expected, f"Expected > {expected} but got {actual}"
+        if not actual > expected:
+            raise AssertionError(f"Expected > {expected} but got {actual}")
 
 
 class IsLessThan(IAssertion):
@@ -186,7 +196,8 @@ class IsLessThan(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert actual < expected, f"Expected < {expected} but got {actual}"
+        if not actual < expected:
+            raise AssertionError(f"Expected < {expected} but got {actual}")
 
 
 class IsBetween(IAssertion):
@@ -196,9 +207,8 @@ class IsBetween(IAssertion):
 
     def asserts(self, actual, expected):
         low, high = expected
-        assert low <= actual <= high, (
-            f"Expected between {low} and {high} but got {actual}"
-        )
+        if not low <= actual <= high:
+            raise AssertionError(f"Expected between {low} and {high} but got {actual}")
 
 
 class IsCloseTo(IAssertion):
@@ -208,9 +218,8 @@ class IsCloseTo(IAssertion):
 
     def asserts(self, actual, expected):
         value, tolerance = expected
-        assert abs(actual - value) <= tolerance, (
-            f"{actual} not within {tolerance} of {value}"
-        )
+        if not abs(actual - value) <= tolerance:
+            raise AssertionError(f"{actual} not within {tolerance} of {value}")
 
 
 class StartsWith(IAssertion):
@@ -219,9 +228,8 @@ class StartsWith(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert str(actual).startswith(expected), (
-            f"'{actual}' does not start with '{expected}'"
-        )
+        if not str(actual).startswith(expected):
+            raise AssertionError(f"'{actual}' does not start with '{expected}'")
 
 
 class EndsWith(IAssertion):
@@ -230,9 +238,8 @@ class EndsWith(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert str(actual).endswith(expected), (
-            f"'{actual}' does not end with '{expected}'"
-        )
+        if not str(actual).endswith(expected):
+            raise AssertionError(f"'{actual}' does not end with '{expected}'")
 
 
 class MatchesRegex(IAssertion):
@@ -243,9 +250,8 @@ class MatchesRegex(IAssertion):
     def asserts(self, actual, expected):
         import re
 
-        assert re.search(expected, str(actual)), (
-            f"'{actual}' does not match regex '{expected}'"
-        )
+        if not re.search(expected, str(actual)):
+            raise AssertionError(f"'{actual}' does not match regex '{expected}'")
 
 
 class IsBlank(IAssertion):
@@ -254,7 +260,8 @@ class IsBlank(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert str(actual).strip() == "", f"Expected blank but got '{actual}'"
+        if str(actual).strip() != "":
+            raise AssertionError(f"Expected blank but got '{actual}'")
 
 
 class IsNotBlank(IAssertion):
@@ -263,7 +270,8 @@ class IsNotBlank(IAssertion):
     """
 
     def asserts(self, actual, expected=None):
-        assert str(actual).strip() != "", "Expected non-blank string"
+        if str(actual).strip() == "":
+            raise AssertionError("Expected non-blank string")
 
 
 class HasChanged(IAssertion):
@@ -273,7 +281,8 @@ class HasChanged(IAssertion):
 
     def asserts(self, actual, expected):
         previous = expected
-        assert actual != previous, f"Value did not change from '{previous}'"
+        if actual == previous:
+            raise AssertionError(f"Value did not change from '{previous}'")
 
 
 class HasNotChanged(IAssertion):
@@ -283,7 +292,8 @@ class HasNotChanged(IAssertion):
 
     def asserts(self, actual, expected):
         previous = expected
-        assert actual == previous, f"Value changed from '{previous}' to '{actual}'"
+        if actual != previous:
+            raise AssertionError(f"Value changed from '{previous}' to '{actual}'")
 
 
 class Satisfies(IAssertion):
@@ -292,21 +302,26 @@ class Satisfies(IAssertion):
     """
 
     def asserts(self, actual, expected):
-        assert callable(expected), "Expected must be a function"
-        assert expected(actual), f"Condition not satisfied for '{actual}'"
+        if not callable(expected):
+            raise AssertionError("Expected must be a function")  # noqa: TRY004
+        if not expected(actual):
+            raise AssertionError(f"Condition not satisfied for '{actual}'")
 
 
 class HasSubset(IAssertion):
     """
-    Checks whether the `expected` list is a subset of `actual`
+    Checks whether the `expected` items are a subset of `actual`.
+
+    Membership is based on equality, so unhashable values are supported and
+    order or duplicate counts do not affect the result.
 
     Args:
-        actual (list): the list to be inspected
-        expected (list): the list to be found in `actual`.
+        actual (list): the collection to be inspected
+        expected (list): the items to be found in `actual`.
     """
 
     def asserts(self, actual, expected) -> None:
-        if set(expected).intersection(actual) == set(expected):
+        if all(item in actual for item in expected):
             return
         raise AssertionError("The expected data is not a subset of the actual data.")
 
@@ -326,17 +341,17 @@ class IsSortedAs(IAssertion):
 
 class HasKeyValue(IAssertion):
     """
-    Checks whether the `actual` dictionary has the key and value
-    set in `expected`. Returns when the first key-value pair is found and ignores
-    the remaining ones.
+    Checks whether the `actual` dictionary contains every key-value pair in
+    `expected` with exact key matching and equal values.
 
     Args:
         actual (dict): the dictionary to be inspected
-        expected (dict): the key-value pair to be found in `actual`
+        expected (dict): the key-value pairs to be found in `actual`
     """
 
     def asserts(self, actual, expected) -> None:
-        for key, value in actual.items():
-            if list(expected.keys())[0] in key and list(expected.values())[0] in value:  # noqa
-                return
-        raise AssertionError("The expected key and value is not in the actual data.")
+        for key, value in expected.items():
+            if key not in actual or actual[key] != value:
+                raise AssertionError(
+                    "The expected key and value is not in the actual data."
+                )

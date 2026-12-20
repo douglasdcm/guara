@@ -16,7 +16,7 @@ import inspect
 import json
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from logging import Logger, getLogger
 from pathlib import Path
@@ -31,7 +31,14 @@ from guara.constants import (
     SECRET_DEFAULT_VALUE,
 )
 from guara.it import IAssertion
-from guara.policy import ApplicationPolicy, TransactionPolicy
+from guara.masking import (
+    mask_parameters,
+    sanitize_exception_message,
+    sanitize_parameters_for_log,
+    sanitize_repr,
+    serialize_value,
+)
+from guara.policy import ApplicationPolicy, TransactionPolicy, resolve_policy_value
 from guara.utils import get_transaction_info
 
 LOGGER: Logger = getLogger(__name__)
@@ -59,6 +66,7 @@ class RollbackResult:
         return {
             "succeeded": self.succeeded.copy(),
             "failed": self.failed.copy(),
+            "errors": self.errors.copy(),
         }
 
 
@@ -66,55 +74,104 @@ class ReplayError(Exception):
     """Raised when an execution history cannot be replayed."""
 
 
-class PreconditionError(Exception):
-    """Raised when a pre-conditon cannot be executed."""
-
-
-class PosconditionError(Exception):
-    """Raised when a pos-conditon cannot be executed."""
-
-
 class ContractError(Exception):
     """Raised when contracts in transaction `requires` or `ensures` are violated."""
 
 
+class PreconditionError(ContractError):
+    """Raised when a pre-condition cannot be executed or is violated."""
+
+
+class PosconditionError(ContractError):
+    """Raised when a post-condition cannot be executed or is violated."""
+
+
 def _get_module_path(transaction: AbstractTransaction) -> str:
-    """Return the importable, fully qualified module name for a transaction.
+    """
+    Returns the class's ``__module__`` value for a transaction.
 
-    The class's ``__module__`` metadata is the canonical identifier. Filesystem
-    paths are intentionally not used because they are unreliable for installed
-    packages, virtual environments, and modules outside ``sys.path`` roots.
-
-    Raises:
-        ImportError: If the class does not expose a valid, importable module.
+    Filesystem paths are intentionally not used because they are unreliable
+    for installed packages, virtual environments, and modules outside
+    ``sys.path`` roots. An empty string is returned when the metadata is
+    invalid; execution still proceeds and the history entry is marked as
+    non-replayable.
     """
     transaction_class = type(transaction)
     module_name = getattr(transaction_class, "__module__", None)
 
     if not isinstance(module_name, str) or not module_name.strip():
-        raise ImportError(
-            f"Cannot determine module name for transaction "
-            f"'{transaction_class.__qualname__}': invalid __module__ metadata."
-        )
+        return ""
 
-    module_name = module_name.strip()
+    return module_name.strip()
+
+
+def _is_module_importable(module_name: str) -> bool:
+    """Returns whether a module can be resolved by the import machinery."""
+    if not module_name or module_name == "__main__":
+        return False
     try:
-        module_spec = importlib.util.find_spec(module_name)
-    except (ImportError, ValueError, AttributeError) as exception:
-        raise ImportError(
-            f"Cannot resolve module '{module_name}' for transaction "
-            f"'{transaction_class.__qualname__}'. Ensure the module is "
-            "importable and its __module__ metadata is correct."
-        ) from exception
+        return importlib.util.find_spec(module_name) is not None
+    except (ImportError, ValueError, AttributeError, ModuleNotFoundError):
+        return False
 
-    if module_spec is None:
-        raise ImportError(
-            f"Module '{module_name}' for transaction "
-            f"'{transaction_class.__qualname__}' is not importable. "
-            "Ensure the module is installed and available on Python's import path."
-        )
 
-    return module_name
+def _deserialize_exception_tuple(value: Any) -> Any:
+    """Rebuilds a tuple of exception classes from serialized history data."""
+    if value is None or isinstance(value, tuple):
+        return value
+    if not isinstance(value, list):
+        return value
+
+    restored = []
+    for item in value:
+        if isinstance(item, type) and issubclass(item, Exception):
+            restored.append(item)
+            continue
+        if not isinstance(item, str):
+            return value
+
+        module_name, separator, attribute_name = item.rpartition(".")
+        if not separator:
+            module_name = "builtins"
+            attribute_name = item
+        try:
+            module = importlib.import_module(module_name)
+            exception_class = getattr(module, attribute_name)
+        except (ImportError, AttributeError, ValueError):
+            return value
+        if not (
+            isinstance(exception_class, type) and issubclass(exception_class, Exception)
+        ):
+            return value
+        restored.append(exception_class)
+    return tuple(restored)
+
+
+def _policy_from_dict(data: Any) -> TransactionPolicy:
+    """Builds a TransactionPolicy from serialized data."""
+    if isinstance(data, TransactionPolicy):
+        return data
+    if not isinstance(data, dict):
+        return TransactionPolicy()
+
+    exception_fields = {
+        "retry_on_exceptions",
+        "abort_on_exceptions",
+        "continue_on_exceptions",
+    }
+    kwargs: dict[str, Any] = {}
+    for policy_field in fields(TransactionPolicy):
+        if policy_field.name not in data:
+            continue
+        value = data[policy_field.name]
+        if policy_field.name in exception_fields:
+            value = _deserialize_exception_tuple(value)
+        kwargs[policy_field.name] = value
+
+    try:
+        return TransactionPolicy(**kwargs)
+    except (TypeError, ValueError):
+        return TransactionPolicy()
 
 
 @dataclass
@@ -150,16 +207,16 @@ class TransactionExecution:
         self.status = "running"
         self.started_at = _utc_now()
 
-    def succeed(self, result: Any) -> None:
+    def succeed(self, result: Any = None) -> None:
         """Marks the transaction execution as successful."""
         self.status = "succeeded"
         self.finished_at = _utc_now()
 
-    def fail(self, exception: Exception) -> None:
+    def fail(self, exception: Exception, context: Any = None) -> None:
         """Marks the transaction execution as failed."""
         self.status = "failed"
         self.exception_type = type(exception).__name__
-        self.exception_message = str(exception)
+        self.exception_message = sanitize_exception_message(exception, context)
         self.finished_at = _utc_now()
 
     def skip(self) -> None:
@@ -189,7 +246,7 @@ class TransactionExecution:
             exception_type=data.get("exception_type"),
             exception_message=data.get("exception_message"),
             replayable=data.get("replayable", True),
-            policy=data.get("policy", TransactionPolicy()),
+            policy=_policy_from_dict(data.get("policy")),
         )
 
 
@@ -275,22 +332,51 @@ class ExecutionHistory:
         Returns:
             The loaded execution history.
         """
-        source_path = Path(source)
-
-        if source_path.exists():
-            data = json.loads(source_path.read_text(encoding="utf-8"))
+        if isinstance(source, Path):
+            text = source.read_text(encoding="utf-8")
+        elif isinstance(source, str):
+            stripped = source.lstrip()
+            if stripped.startswith(("{", "[")):
+                text = source
+            else:
+                source_path = Path(source)
+                if not source_path.exists() or not source_path.is_file():
+                    raise FileNotFoundError(
+                        f"Execution history file not found: '{source}'"
+                    )
+                text = source_path.read_text(encoding="utf-8")
         else:
-            data = json.loads(str(source))
+            raise TypeError("ExecutionHistory.load() expects a JSON string or a path.")
+
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ReplayError(
+                "Execution history must be a JSON object with a 'transactions' list."
+            )
+
+        transactions_data = data.get("transactions", [])
+        if not isinstance(transactions_data, list):
+            raise ReplayError("Execution history 'transactions' must be a list.")
+
+        transactions = []
+        for index, transaction_data in enumerate(transactions_data):
+            if not isinstance(transaction_data, dict):
+                raise ReplayError(
+                    f"Execution history transaction at index {index} must be an object."
+                )
+            try:
+                transactions.append(TransactionExecution.from_dict(transaction_data))
+            except (KeyError, TypeError, ValueError) as exception:
+                raise ReplayError(
+                    f"Execution history transaction at index {index} is malformed."
+                ) from exception
 
         return cls(
             application=data.get("application"),
             started_at=data.get("started_at"),
             finished_at=data.get("finished_at"),
             status=data.get("status", "pending"),
-            transactions=[
-                TransactionExecution.from_dict(transaction)
-                for transaction in data.get("transactions", [])
-            ],
+            transactions=transactions,
         )
 
 
@@ -300,18 +386,43 @@ def _utc_now() -> str:
 
 
 def _serialize_value(value: Any) -> Any:
-    """Converts values into JSON-compatible representations."""
+    """Converts values into JSON-compatible, sanitized representations."""
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
 
-    if isinstance(value, (dict, list)):
-        try:
-            json.dumps(value)
-            return value
-        except (TypeError, ValueError):
-            return repr(value)
+    if isinstance(value, type) and issubclass(value, BaseException):
+        return f"{value.__module__}.{value.__qualname__}"
 
-    return repr(value)
+    if isinstance(value, BaseException):
+        return f"{type(value).__name__}: {sanitize_exception_message(value)}"
+
+    if isinstance(value, dict):
+        return {key: _serialize_value(item) for key, item in value.items()}
+
+    if isinstance(value, (list, tuple)):
+        return [_serialize_value(item) for item in value]
+
+    return sanitize_repr(value)
+
+
+def _masked_parameter_names(parameters: Any, prefix: str = "") -> list[str]:
+    """Collects names of parameters that still contain masked placeholders."""
+    names: list[str] = []
+    if isinstance(parameters, dict):
+        for key, value in parameters.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            if value == SECRET_DEFAULT_VALUE:
+                names.append(path)
+            elif isinstance(value, (dict, list, tuple)):
+                names.extend(_masked_parameter_names(value, path))
+    elif isinstance(parameters, (list, tuple)):
+        for index, value in enumerate(parameters):
+            path = f"{prefix}[{index}]" if prefix else f"[{index}]"
+            if value == SECRET_DEFAULT_VALUE:
+                names.append(path)
+            elif isinstance(value, (dict, list, tuple)):
+                names.extend(_masked_parameter_names(value, path))
+    return names
 
 
 class Application:
@@ -333,13 +444,13 @@ class Application:
             report_on_init (str): The message to be reported when the application
              instance is initialized.
 
-            [DEPRECATED] report_on_exit (str): The message to be reported when the application
-             instance is destroyed.
+            report_on_exit (str): The message to be reported when leaving the
+             application context manager.
 
             name (str): the name to identify the application in logs.
 
-            policy (TransactionPolicy): the policy to control how the application is executed.
-             to be retried.
+            execution_policy (ApplicationPolicy): the default execution policy
+             applied to transactions.
 
         Documentation: https://guara.readthedocs.io/en/latest/
         """
@@ -375,13 +486,13 @@ class Application:
         The assertion logic to be used for validation.
         """
 
-        self._report_on_exit: str = report_on_init
+        self._report_on_exit: str | None = report_on_exit
         """
         The message to be reported when the application instance is destroyed.
         """
 
-        self._dry_run = None
-        self._disable = None
+        self._dry_run: Any = None
+        self._disable: Any = None
 
         self._policy = execution_policy or ApplicationPolicy()
 
@@ -394,30 +505,39 @@ class Application:
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
         traceback: object,
-    ) -> bool:
+    ) -> None:
         """Logs the application exit message when leaving the context."""
         message = f"Finished Application '{self._application_id}'"
         if self._report_on_exit:
             message += f" '{self._report_on_exit}'"
         LOGGER.info(message)
 
-    def _execute_contract_requires(self, kwargs, contract):
-        filtered_k = {key: value for key, value in kwargs.items()}
-        Application(self._driver, name=self._application_id).execute(
-            contract, **filtered_k
-        )
-        return False
+    def _run_contract(self, contract, contract_kwargs, error_type):
+        contract_instance = contract(self._driver)
+        signature = inspect.signature(contract_instance.do)
+        # Signature mismatches remain TypeError and are not wrapped.
+        signature.bind(**contract_kwargs)
+        try:
+            contract_instance.do(**contract_kwargs)
+        except Exception as exception:
+            message = sanitize_exception_message(exception, contract_kwargs)
+            raise error_type(
+                f"Application '{self._application_id}' Contract "
+                f"'{contract_instance.__name__}' failed: {message}"
+            ) from exception
 
-    def _execute_contract_ensures(self, contract):
-        Application(self._driver, name=self._application_id, log_init=False).execute(
-            contract, result=self.result
-        )
+    def _execute_contract_requires(self, kwargs, contract):
+        self._run_contract(contract, kwargs, PreconditionError)
+
+    def _execute_contract_ensures(self, contract, kwargs=None):
+        contract_kwargs = dict(kwargs or {})
+        contract_kwargs["result"] = self._result
+        self._run_contract(contract, contract_kwargs, PosconditionError)
 
     def _create_transaction_execution(
         self,
         transaction: AbstractTransaction,
         parameters: dict[str, Any],
-        transaction_info: str,
     ) -> TransactionExecution:
         """
         Creates and registers an execution-history entry.
@@ -426,40 +546,37 @@ class Application:
         The original transaction parameters remain untouched until execution.
         """
         transaction_class = type(transaction)
+        module_name = _get_module_path(transaction)
+        replayable = _is_module_importable(module_name)
+        if not replayable:
+            LOGGER.warning(
+                "Application '%s' Transaction '%s' cannot be replayed because "
+                "module '%s' is not importable.",
+                self._application_id,
+                transaction_class.__name__,
+                module_name or "<unknown>",
+            )
 
-        replayable = True
-        masked_parameters = {}
-
-        for key, value in parameters.items():
-            if self._require_masking(key):
-                masked_parameters[key] = SECRET_DEFAULT_VALUE
-                continue
-
-            try:
-                json.dumps(value)
-                masked_parameters[key] = value
-            except (TypeError, ValueError):
-                masked_parameters[key] = repr(value)
+        masked_parameters = mask_parameters(parameters)
+        serialized_parameters: dict[str, Any] = {}
+        for key, value in masked_parameters.items():
+            serialized, serializable = serialize_value(value, parameters)
+            serialized_parameters[key] = serialized
+            if not serializable:
                 replayable = False
+
         execution = TransactionExecution(
             id=uuid.uuid4().hex,
             name=transaction_class.__name__,
-            module=_get_module_path(transaction),
-            parameters=masked_parameters,
+            module=module_name,
+            parameters=serialized_parameters,
             replayable=replayable,
-            policy=transaction.execution_policy,
+            policy=copy.copy(transaction.execution_policy),
         )
 
         self._execution_history.add(execution)
 
         return execution
-
-    def _require_masking(self, key):
-        return (
-            "secret" in key.lower()
-            or "password" in key.lower()
-            or "mask" in key.lower()
-        )
 
     @property
     def result(self) -> Any:
@@ -501,6 +618,9 @@ class Application:
         The transactions are executed in the same order in which they were
         originally executed.
 
+        Executing a history file imports the modules and resolves the classes
+        named in the file. History files MUST be treated as trusted input.
+
         Args:
             history: An ExecutionHistory instance, a JSON string, or a path
                 to a dumped execution history.
@@ -524,40 +644,50 @@ class Application:
         """
         if isinstance(history, ExecutionHistory):
             execution_history = history
-        else:
+        elif isinstance(history, (str, Path)):
             execution_history = ExecutionHistory.load(history)
+        else:
+            raise ReplayError(
+                f"Application '{self._application_id}' Replay source must be "
+                "an ExecutionHistory, a JSON string, or a file path."
+            )
 
-        if not execution_history.transactions:
+        selected_transactions = list(execution_history.transactions)
+        if not selected_transactions:
             return self
 
         if transaction_id:
-            for index, execution in enumerate(execution_history.transactions):
+            for index, execution in enumerate(selected_transactions):
                 if execution.id == transaction_id:
                     if resume:
-                        execution_history.transactions = execution_history.transactions[
-                            index:
-                        ]
+                        selected_transactions = selected_transactions[index:]
                     else:
-                        execution_history.transactions = [execution]
+                        selected_transactions = [execution]
                     break
             else:
                 raise ReplayError(
-                    f"Applicatioin '{self._application_id}' Transaction {transaction_id} not found."
+                    f"Application '{self._application_id}' Transaction "
+                    f"{transaction_id} not found."
                 )
 
         parameter_overrides = parameter_overrides or {}
 
-        for transaction_execution in execution_history.transactions:
+        prepared: list[tuple[TransactionExecution, type, dict[str, Any]]] = []
+        for transaction_execution in selected_transactions:
+            if not isinstance(transaction_execution, TransactionExecution):
+                raise ReplayError(
+                    f"Application '{self._application_id}' Replay history "
+                    "contains an invalid transaction entry."
+                )
             if not transaction_execution.replayable:
                 raise ReplayError(
-                    f"Applicatioin '{self._application_id}' Transaction '{transaction_execution.identifier}' "
-                    "cannot be replayed because one or more parameters "
-                    "could not be serialized."
+                    f"Application '{self._application_id}' Transaction "
+                    f"'{transaction_execution.identifier}' cannot be replayed "
+                    "because its module is not importable or one or more "
+                    "parameters could not be serialized."
                 )
 
-            transaction_class = self._resolve_transaction(
-                transaction_execution,
-            )
+            transaction_class = self._resolve_transaction(transaction_execution)
 
             parameters = dict(transaction_execution.parameters)
 
@@ -565,27 +695,28 @@ class Application:
                 transaction_execution.identifier,
                 {},
             )
+            if not isinstance(overrides, dict):
+                raise ReplayError(
+                    f"Application '{self._application_id}' Transaction "
+                    f"'{transaction_execution.identifier}' has invalid "
+                    "parameter overrides; expected a mapping of parameters."
+                )
             parameters.update(overrides)
 
-            masked_parameters = [
-                key
-                for key, value in parameters.items()
-                if value == SECRET_DEFAULT_VALUE
-            ]
-
+            masked_parameters = _masked_parameter_names(parameters)
             if masked_parameters:
                 raise ReplayError(
-                    f"Applicatioin '{self._application_id}' Transaction '{transaction_execution.identifier}' "
-                    f"contains masked parameters that require explicit "
-                    f"overrides: {masked_parameters}"
+                    f"Application '{self._application_id}' Transaction "
+                    f"'{transaction_execution.identifier}' contains masked "
+                    f"parameters that require explicit overrides: "
+                    f"{masked_parameters}"
                 )
 
-            LOGGER.info(f"Replaying transaction '{transaction_execution.identifier}'.")
+            prepared.append((transaction_execution, transaction_class, parameters))
 
-            self.at(
-                transaction_class,
-                **parameters,
-            )
+        for transaction_execution, transaction_class, parameters in prepared:
+            LOGGER.info(f"Replaying transaction '{transaction_execution.identifier}'.")
+            self.at(transaction_class, **parameters)
 
         return self
 
@@ -601,17 +732,28 @@ class Application:
 
         if not isinstance(module_name, str) or not module_name.strip():
             raise ReplayError(
-                f"Applicatioin '{self._application_id}' Unable to replay '{identifier}': the recorded module "
-                f"identifier is invalid ({module_name!r})."
+                f"Application '{self._application_id}' Unable to replay "
+                f"'{identifier}': the recorded module identifier is invalid "
+                f"({module_name!r})."
+            )
+
+        if (
+            not isinstance(transaction_execution.name, str)
+            or not transaction_execution.name.strip()
+        ):
+            raise ReplayError(
+                f"Application '{self._application_id}' Unable to replay "
+                f"'{identifier}': the recorded transaction name is invalid."
             )
 
         try:
             module = importlib.import_module(module_name)
-        except (ImportError, ValueError) as exception:
+        except (ImportError, ValueError, TypeError) as exception:
             raise ReplayError(
-                f"Applicatioin '{self._application_id}' Unable to import module '{module_name}' while replaying "
-                f"'{identifier}'. Verify that the module is installed, "
-                "importable, and has not been renamed or moved."
+                f"Application '{self._application_id}' Unable to import module "
+                f"'{module_name}' while replaying '{identifier}'. Verify that "
+                "the module is installed, importable, and has not been renamed "
+                "or moved."
             ) from exception
 
         try:
@@ -619,23 +761,25 @@ class Application:
                 module,
                 transaction_execution.name,
             )
-        except AttributeError as exception:
+        except (AttributeError, TypeError) as exception:
             raise ReplayError(
-                f"Applicatioin '{self._application_id}' Unable to find transaction class '{transaction_execution.name}' "
-                f"in module '{module_name}' while replaying '{identifier}'. "
-                "Verify that the class has not been renamed or moved."
+                f"Application '{self._application_id}' Unable to find "
+                f"transaction class '{transaction_execution.name}' in module "
+                f"'{module_name}' while replaying '{identifier}'. Verify that "
+                "the class has not been renamed or moved."
             ) from exception
 
         if not isinstance(transaction_class, type):
             raise ReplayError(
-                f"Applicatioin '{self._application_id}' Resolved object '{identifier}' is not a class "
-                f"(got {type(transaction_class).__name__})."
+                f"Application '{self._application_id}' Resolved object "
+                f"'{identifier}' is not a class (got "
+                f"{type(transaction_class).__name__})."
             )
 
         if not issubclass(transaction_class, AbstractTransaction):
             raise ReplayError(
-                f"Applicatioin '{self._application_id}' Resolved class '{identifier}' does not inherit from "
-                "AbstractTransaction."
+                f"Application '{self._application_id}' Resolved class "
+                f"'{identifier}' does not inherit from AbstractTransaction."
             )
 
         return transaction_class
@@ -668,182 +812,244 @@ class Application:
             bound_args.apply_defaults()
         except TypeError as e:
             raise TypeError(
-                f"Application '{self._application_id}' Transaction '{transaction.__name__}' failed ({e!s})"
-            )
+                f"Application '{self._application_id}' Transaction "
+                f"'{transaction.__name__}' failed ({e!s})"
+            ) from e
 
-        self._dry_run = (
-            transaction.execution_policy.dry_run
-            if transaction.execution_policy.dry_run is not None
-            else self._policy.dry_run
-            if self._policy.dry_run
-            else GUARA_DRY_RUN
+        transaction_policy = transaction.execution_policy
+        application_policy = self._policy
+
+        dry_run = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "dry_run",
+            GUARA_DRY_RUN,
         )
-        if self._dry_run:
+        disable = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "disable",
+            False,
+        )
+        rollback_on_failure = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "rollback_on_failure",
+            False,
+        )
+        retries_on_failure = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "retries_on_failure",
+            GUARA_RETRIES_ON_FAILURE,
+        )
+        pacing_time = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "pacing_time",
+            GUARA_PACING_TIME,
+        )
+        retry_on_exceptions = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "retry_on_exceptions",
+            (Exception,),
+        )
+        continue_on_exceptions = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "continue_on_exceptions",
+            (),
+        )
+        abort_on_exceptions = resolve_policy_value(
+            transaction_policy,
+            application_policy,
+            "abort_on_exceptions",
+            (),
+        )
+
+        self._dry_run = dry_run
+        self._disable = disable
+
+        transaction_info: str = get_transaction_info(transaction)
+        history = self._create_transaction_execution(transaction, kwargs)
+        history.start()
+
+        if dry_run:
             LOGGER.warning("Dry run is enabled. No action will be taken on drivers.")
-            if isinstance(transaction.execution_policy.return_on_dry_run, Exception):
-                raise transaction.execution_policy.return_on_dry_run
-            self._result = transaction.execution_policy.return_on_dry_run
+            history.skip()
+            self._execution_history.succeed()
+            return_on_dry_run = transaction_policy.return_on_dry_run
+            if isinstance(return_on_dry_run, Exception):
+                raise return_on_dry_run
+            self._result = return_on_dry_run
             return self
 
-        self._disable = (
-            transaction.execution_policy.disable
-            if transaction.execution_policy.disable is not None
-            else self._policy.disable
-        )
-
-        if self._disable:
+        if disable:
             LOGGER.warning(
-                f"Application '{self._application_id}' Transaction '{transaction}' disabled. No execution taken."
+                f"Application '{self._application_id}' Transaction "
+                f"'{transaction.__name__}' disabled. No execution taken."
             )
+            history.skip()
+            self._execution_history.succeed()
             return self
 
-        for required in transaction.requires:
-            self._execute_contract_requires(kwargs, required)
-
-        if any(v for v in transaction.execution_policy.to_dict().values()):
-            LOGGER.warning(
-                f"Application '{self._application_id}' Policy for transaction '{transaction.__name__}': {transaction.execution_policy.to_dict()}"
+        # Preconditions must pass before the main operation runs.
+        try:
+            for required in transaction.requires:
+                self._execute_contract_requires(kwargs, required)
+        except Exception as exception:
+            history.fail(exception, kwargs)
+            self._execution_history.fail()
+            LOGGER.error(
+                "Application '%s' Transaction '%s' precondition failed.",
+                self._application_id,
+                transaction_info,
             )
+            if GUARA_VERBOSE:
+                self._log_failure_details(kwargs, exception, transaction_info)
+            raise
 
-        if transaction.execution_policy.retries_on_failure is not None:
-            _retries_on_failure = transaction.execution_policy.retries_on_failure
-        elif self._policy.retries_on_failure is not None:
-            _retries_on_failure = self._policy.retries_on_failure
-        else:
-            _retries_on_failure = GUARA_RETRIES_ON_FAILURE
+        if any(v is not None for v in transaction_policy.to_dict().values()):
+            LOGGER.warning(
+                f"Application '{self._application_id}' Policy for transaction "
+                f"'{transaction.__name__}': {transaction_policy.to_dict()}"
+            )
 
         self._transaction_pool.append(transaction)
 
-        transaction_info: str = get_transaction_info(transaction)
-
-        history = self._create_transaction_execution(
-            transaction,
-            kwargs,
-            transaction_info,
-        )
-
-        history.start()
-
-        masked_parameters = copy.copy(kwargs)
-        for key, value in kwargs.items():
-            if self._require_masking(key):
-                value = SECRET_DEFAULT_VALUE
-                masked_parameters[key] = value
-
+        masked_parameters = sanitize_parameters_for_log(kwargs)
         result_details = {
             "application": self._application_id,
             "transaction": transaction_info,
-            "parameters": [{**masked_parameters}],
+            "parameters": [masked_parameters],
         }
 
-        exception: Exception = None
+        exception: Exception | None = None
         retries: int = 0
 
-        while retries <= _retries_on_failure:
+        while retries <= retries_on_failure:
             try:
                 retries += 1
                 history.attempts = retries
-
                 self._result = transaction.do(**kwargs)
-                self._undo_stack.append(transaction)
-
-                history.succeed(self._result)
-
-                LOGGER.info(
-                    f"Application '{self._application_id}' Transaction '{transaction_info}' succeded."
-                )
-
-                if GUARA_VERBOSE:
-                    LOGGER.info(result_details)
-
-                self._execution_history.succeed()
-
-                for ensured in transaction.ensures:
-                    self._execute_contract_ensures(ensured)
-
-                return self
-
+                exception = None
+                break
             except Exception as e:
                 exception = e
 
-                _continue_on_exceptions = (
-                    transaction.execution_policy.continue_on_exceptions
-                    or self._policy.continue_on_exceptions
-                    or ()
-                )
-
-                if isinstance(e, _continue_on_exceptions):
+                if isinstance(e, continue_on_exceptions):
                     LOGGER.warning(
-                        f"Application '{self._application_id}' Transaction '{transaction.__name__}' continued on Exception ({type(e)})"
+                        f"Application '{self._application_id}' Transaction "
+                        f"'{transaction.__name__}' continued on Exception "
+                        f"({type(e)}): {sanitize_exception_message(e, kwargs)}"
                     )
-                    return self._result
+                    history.fail(e, kwargs)
+                    self._execution_history.fail()
+                    return self
 
-                _abort_on_exceptions = (
-                    transaction.execution_policy.abort_on_exceptions
-                    or self._policy.abort_on_exceptions
-                    or ()
-                )
-                if isinstance(e, _abort_on_exceptions):
+                if isinstance(e, abort_on_exceptions):
                     LOGGER.error(
-                        f"Application '{self._application_id}' Transaction '{transaction.__name__}' aborted on Exception ({type(e)})"
+                        f"Application '{self._application_id}' Transaction "
+                        f"'{transaction.__name__}' aborted on Exception "
+                        f"({type(e)}): {sanitize_exception_message(e, kwargs)}"
                     )
+                    history.fail(e, kwargs)
+                    self._execution_history.fail()
+                    if GUARA_VERBOSE:
+                        self._log_failure_details(kwargs, e, transaction_info)
+                    if rollback_on_failure:
+                        LOGGER.warning(
+                            f"Application '{self._application_id}' Rolling back "
+                            f"transaction '{transaction.__name__}'."
+                        )
+                        transaction.undo()
                     raise
 
-                _retry_on_exceptions = (
-                    transaction.execution_policy.retry_on_exceptions
-                    or self._policy.retry_on_exceptions
-                    or (Exception,)
-                )
-                if not isinstance(e, _retry_on_exceptions):
+                if not isinstance(e, retry_on_exceptions):
                     LOGGER.warning(
                         f"Retry Ignored. Exception ({type(e)})"
-                        f" not in retry list ({_retry_on_exceptions})."
+                        f" not in retry list ({retry_on_exceptions})."
                     )
                     break
 
                 LOGGER.error(
-                    f"Application '{self._application_id}' Transaction '{transaction_info}' failed on attempt "
-                    f"{retries} / {_retries_on_failure + 1}. "
-                    f"Error: {type(e).__name__}: {e}"
+                    f"Application '{self._application_id}' Transaction "
+                    f"'{transaction_info}' failed on attempt "
+                    f"{retries} / {retries_on_failure + 1}. "
+                    f"Error: {type(e).__name__}: "
+                    f"{sanitize_exception_message(e, kwargs)}"
                 )
 
-                if transaction.execution_policy.pacing_time is not None:
-                    _pacing_time = transaction.execution_policy.pacing_time
-                elif self._policy.pacing_time is not None:
-                    _pacing_time = self._policy.pacing_time
-                else:
-                    _pacing_time = GUARA_PACING_TIME
-
-                if retries <= _retries_on_failure:
+                if retries <= retries_on_failure:
                     LOGGER.info(
-                        f"Application '{self._application_id}' Waiting {_pacing_time}s for next retry."
+                        f"Application '{self._application_id}' Waiting "
+                        f"{pacing_time}s for next retry."
                     )
-                    time.sleep(_pacing_time)
+                    time.sleep(pacing_time)
 
-        if exception:
-            history.fail(exception)
-
+        if exception is not None:
+            history.fail(exception, kwargs)
             LOGGER.error(
-                f"Application '{self._application_id}' Transaction '{transaction_info}' failed."
+                f"Application '{self._application_id}' Transaction "
+                f"'{transaction_info}' failed."
             )
-
             if GUARA_VERBOSE:
-                result_details["return"] = f"({type(exception)}) '{exception!s}'"
-                LOGGER.error(result_details)
-                LOGGER.info(self.dump_history())
-
+                self._log_failure_details(kwargs, exception, transaction_info)
             self._execution_history.fail()
-            _rollback = (
-                transaction.execution_policy.rollback_on_failure
-                if transaction.execution_policy.rollback_on_failure is not None
-                else self._policy.rollback_on_failure
-            )
-            if _rollback:
+            if rollback_on_failure:
                 LOGGER.warning(
-                    f"Application '{self._application_id}' Rolling back transaction '{transaction.__name__}'."
+                    f"Application '{self._application_id}' Rolling back "
+                    f"transaction '{transaction.__name__}'."
                 )
                 transaction.undo()
             raise exception
+
+        # Postconditions run once, after the main operation succeeds and
+        # outside the retry loop.
+        try:
+            for ensured in transaction.ensures:
+                self._execute_contract_ensures(ensured, kwargs)
+        except Exception as exception:
+            history.fail(exception, kwargs)
+            LOGGER.error(
+                f"Application '{self._application_id}' Transaction "
+                f"'{transaction_info}' failed."
+            )
+            if GUARA_VERBOSE:
+                self._log_failure_details(kwargs, exception, transaction_info)
+            self._execution_history.fail()
+            if rollback_on_failure:
+                LOGGER.warning(
+                    f"Application '{self._application_id}' Rolling back "
+                    f"transaction '{transaction.__name__}'."
+                )
+                transaction.undo()
+            raise
+
+        self._undo_stack.append(transaction)
+        history.succeed(self._result)
+        LOGGER.info(
+            f"Application '{self._application_id}' Transaction "
+            f"'{transaction_info}' succeeded."
+        )
+        if GUARA_VERBOSE:
+            LOGGER.info(result_details)
+        self._execution_history.succeed()
+        return self
+
+    def _log_failure_details(self, kwargs, exception, transaction_info):
+        masked_parameters = sanitize_parameters_for_log(kwargs)
+        result_details = {
+            "application": self._application_id,
+            "transaction": transaction_info,
+            "parameters": [masked_parameters],
+            "return": (
+                f"({type(exception)}) '{sanitize_exception_message(exception, kwargs)}'"
+            ),
+        }
+        LOGGER.error(result_details)
+        LOGGER.info(self.dump_history())
 
     def given(
         self,
@@ -914,7 +1120,7 @@ class Application:
         Asserting and validating the data by implementing the
         Strategy Pattern from the Gang of Four.
         """
-        if self._disable:
+        if self._disable or self._dry_run:
             return self
 
         self._assertion = assertion()
@@ -945,7 +1151,7 @@ class Application:
         """Clears the undo stack without reverting its transactions."""
         self._undo_stack.clear()
 
-    def undo(self) -> dict[str, list[str]]:
+    def undo(self) -> dict[str, Any]:
         """
         Reverts actions in reverse order of execution.
 
@@ -954,7 +1160,7 @@ class Application:
 
         Returns:
             A dictionary containing the names of succeeded and failed
-            rollback operations.
+            rollback operations and their error descriptions.
         """
 
         result = RollbackResult()
@@ -968,15 +1174,17 @@ class Application:
 
             try:
                 LOGGER.info(
-                    f"Application '{self._application_id}' Reverting transaction '{transaction_name}'."
+                    f"Application '{self._application_id}' Reverting transaction "
+                    f"'{transaction_name}'."
                 )
                 transaction.revert_action()
                 result.succeeded.append(transaction_name)
 
-            except Exception as exception:
+            except Exception as exception:  # noqa: BLE001
+                error_message = sanitize_exception_message(exception)
                 result.failed.append(transaction_name)
                 result.errors[transaction_name] = (
-                    f"{type(exception).__name__}: {exception}"
+                    f"{type(exception).__name__}: {error_message}"
                 )
 
                 LOGGER.critical(
@@ -984,8 +1192,7 @@ class Application:
                     self._application_id,
                     transaction_name,
                     type(exception).__name__,
-                    exception,
-                    exc_info=True,
+                    error_message,
                 )
 
         return result.to_dict()

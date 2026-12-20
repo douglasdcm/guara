@@ -4,7 +4,7 @@
 # Visit: https://guara.readthedocs.io/en/latest/
 
 """
-The module that has the interface for the implmentation of
+The module that has the interface for the implementation of
 the assertion logic to be used for validation and testing.
 """
 
@@ -12,6 +12,7 @@ from logging import Logger, getLogger
 from typing import Any
 
 from guara.constants import GUARA_DRY_RUN, GUARA_VERBOSE
+from guara.masking import sanitize_exception_message, sanitize_repr
 
 LOGGER: Logger = getLogger(__name__)
 
@@ -23,7 +24,7 @@ class IAssertion:
     """
 
     @property
-    def __name__(self) -> property:
+    def __name__(self) -> str:
         """
         The name of the assertion
 
@@ -32,7 +33,7 @@ class IAssertion:
         """
         return self.__class__.__name__
 
-    async def asserts(self, actual: Any, expected: Any) -> None:
+    async def asserts(self, actual: Any, expected: Any = None) -> None:
         """
         It defines the assertion logic by comparing the actual data
         against the expected data.
@@ -49,7 +50,7 @@ class IAssertion:
         """
         raise NotImplementedError
 
-    async def validates(self, actual: Any, expected: Any) -> None:
+    async def validates(self, actual: Any, expected: Any = None) -> None:
         """
         Executing the assertion logic.
 
@@ -62,24 +63,18 @@ class IAssertion:
         """
         if GUARA_DRY_RUN:
             return
+        actual_value = actual.result if hasattr(actual, "result") else actual
+        log_info = {
+            "assertion": self.__class__.__name__,
+            "actual": sanitize_repr(actual_value),
+            "expected": sanitize_repr(expected),
+        }
         try:
             await self.asserts(actual, expected)
             if GUARA_VERBOSE:
-                LOGGER.info(
-                    {
-                        "assertion": self.__class__.__name__,
-                        "actual": actual.result,
-                        "expected": expected,
-                    }
-                )
+                LOGGER.info(log_info)
         except Exception as e:
             if GUARA_VERBOSE:
-                LOGGER.error(
-                    {
-                        "assertion": self.__class__.__name__,
-                        "actual": actual.result,
-                        "expected": expected,
-                    }
-                )
-                LOGGER.exception(str(e))  # noqa
+                log_info["error"] = sanitize_exception_message(e)
+                LOGGER.error(log_info)
             raise

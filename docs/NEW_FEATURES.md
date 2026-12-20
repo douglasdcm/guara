@@ -37,35 +37,28 @@ The resulting transaction lifecycle can be viewed as:
 Application
     │
     ↓
-Transaction selected
+Transaction selected and signature validated
     │
     ↓
-Is transaction enabled?
+Resolve effective policy (transaction → application → default)
     │
-    ├── No → skip execution
+    ├── Disabled → skip (record skipped history)
     │
-    └── Yes
+    └── Dry-run → skip do() (record skipped history)
           │
           ↓
-       requires
+       requires (failures skip do() and record failed history)
           │
           ↓
-       dry-run?
+       do() with retries/pacing according to policy
           │
           ↓
-       policy
+       ensures (once, outside retry loop)
+          │
+          ├── failure → mark failed, rollback if configured
           │
           ↓
-       pacing/retry
-          │
-          ↓
-       Transaction.do()
-          │
-          ↓
-       ensures
-          │
-          ↓
-     execution history
+     mark history succeeded / register undo / log
 ```
 
 The exact internal implementation remains an implementation concern; the important architectural separation is between **intent**, **execution policy**, **contracts**, and **history**.

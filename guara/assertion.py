@@ -4,7 +4,7 @@
 # Visit: https://guara.readthedocs.io/en/latest/
 
 """
-The module that has the interface for the implmentation of
+The module that has the interface for the implementation of
 the assertion logic to be used for validation and testing.
 """
 
@@ -12,6 +12,7 @@ from logging import Logger, getLogger
 from typing import Any
 
 from guara.constants import GUARA_DRY_RUN, GUARA_VERBOSE
+from guara.masking import sanitize_exception_message, sanitize_repr
 
 LOGGER: Logger = getLogger(__name__)
 
@@ -55,8 +56,8 @@ class IAssertion:
         """
         log_info = {
             "assertion": self.__class__.__name__,
-            "actual": actual,
-            "expected": expected,
+            "actual": sanitize_repr(actual),
+            "expected": sanitize_repr(expected),
         }
         if GUARA_DRY_RUN:
             if GUARA_VERBOSE:
@@ -69,6 +70,6 @@ class IAssertion:
                 LOGGER.info(log_info)
         except Exception as e:
             if GUARA_VERBOSE:
+                log_info["error"] = sanitize_exception_message(e)
                 LOGGER.error(log_info)
-                LOGGER.exception(str(e))  # noqa
             raise

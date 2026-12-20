@@ -2,10 +2,6 @@
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.setuptools.packages.find]
-include = ["guara*"]
-exclude = ["examples*", ".vscode", ".git*", "dist*", "*pytest*", "docs*"]
-
 [project]
 name = "guara"
 version = "0.0.26rc4"
