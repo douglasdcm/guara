@@ -2,6 +2,7 @@ import argparse
 
 from guara.cli.commands.replay import replay
 from guara.constants import VERSION
+from guara.transaction import ReplayError
 
 
 def create_parser():
@@ -32,6 +33,7 @@ def create_parser():
         "-f",
         "--file",
         type=str,
+        required=True,
         help="Path to the JSON transaction log file to replay.",
     )
     replay_parser.add_argument(
@@ -40,11 +42,29 @@ def create_parser():
         type=str,
         help="Specific transaction identifier or execution hash to target.",
     )
-    replay_parser.add_argument(
+    resume_group = replay_parser.add_mutually_exclusive_group()
+    resume_group.add_argument(
         "-r",
         "--resume",
+        dest="resume",
         action="store_true",
-        help="Resume the replay execution from a specific transaction or execution ID.",
+        default=True,
+        help=(
+            "Resume the replay from the selected transaction and continue "
+            "through subsequent transactions (default)."
+        ),
+    )
+    resume_group.add_argument(
+        "--no-resume",
+        dest="resume",
+        action="store_false",
+        help="Replay only the selected transaction.",
+    )
+    replay_parser.add_argument(
+        "-o",
+        "--parameter-overrides",
+        type=str,
+        help="Path to a JSON file with parameter overrides keyed by transaction identifier.",
     )
     replay_parser.add_argument(
         "-d",
@@ -57,9 +77,12 @@ def create_parser():
     return parser
 
 
-def main():
+def main(argv=None):
     parser = create_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.command == "replay":
-        return replay(args)
+        try:
+            return replay(args)
+        except (OSError, TypeError, ValueError, ReplayError) as error:
+            parser.error(str(error))

@@ -1,10 +1,11 @@
 # Application class – Quick Reference
 
-## Attributes
+## Attributes and History
 
-| Name   | Description                                        |
-| ------ | -------------------------------------------------- |
-| result | Stores the result of the last executed transaction |
+| Name          | Description                                              |
+| ------------- | -------------------------------------------------------- |
+| result        | Stores the result of the last executed transaction       |
+| history       | Execution history for transactions run by the application |
 
 ---
 
@@ -29,10 +30,38 @@
 | expects | Alias of `asserts`                                |
 | then    | Alias of `asserts`, used for readability in flows |
 
+Chained assertions are skipped when the current transaction is disabled or in
+dry-run mode.
+
 ---
 
-## Control Methods
+## Control and Observability Methods
 
-| Method | Description                                    |
-| ------ | ---------------------------------------------- |
-| undo   | Reverts executed transactions in reverse order |
+| Method            | Description                                                |
+| ----------------- | ---------------------------------------------------------- |
+| undo              | Reverts executed transactions in reverse order             |
+| clear_undo_stack  | Clears pending undo entries without reverting transactions |
+| dump_history      | Serializes execution history to JSON (and optionally file) |
+| replay            | Replays a dumped history from JSON, file, or history object |
+
+`Application` can also be used as a context manager:
+`with Application(report_on_exit="message") as app:`.
+
+---
+
+## Contracts and Errors
+
+`requires` and `ensures` contracts raise `ContractError` subclasses:
+`PreconditionError` for preconditions and `PosconditionError` for
+postconditions. The original failure is available through `__cause__`.
+Contract signature mismatches remain `TypeError`.
+
+---
+
+## Asynchronous Notes
+
+`guara.asynchronous.transaction.Application` supports the core fluent methods
+(`at`, `given`, `execute`, `when`, `and_`, `so`) plus `asserts`, `expects`,
+`then`, dry-run/disable policies, and `perform()`. Contracts, `undo`,
+execution history/replay, and full retry/continue/abort/rollback/pacing
+policies are not implemented for the asynchronous API.

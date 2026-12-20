@@ -1,6 +1,113 @@
 # What's New
+## 0.0.26rc5
+
+### Framework Reliability Fixes
+
+This release focuses on correctness and backward-compatible fixes across
+transaction execution, assertions, sensitive data handling, contracts,
+policies, history/replay, asynchronous execution, and logging.
+
+### Contracts
+
+* Contract failures now raise `PreconditionError` (for `requires`) and
+  `PosconditionError` (for `ensures`), both subclasses of `ContractError`.
+  The original exception is available as `__cause__`.
+* Contract arguments are validated against the contract `do()` signature;
+  missing or unexpected parameters remain `TypeError`.
+* `requires` runs before `do()`; a precondition failure skips `do()` and
+  records failed history.
+* `ensures` runs once after `do()` succeeds, outside the retry loop. A
+  postcondition failure does not retry `do()`, marks history failed, invokes
+  rollback when `rollback_on_failure` is enabled, and does not add an undo
+  entry.
+* History succeeds and undo registration happens only after all postconditions
+  pass.
+
+### Logging and environment variables
+
+* Importing `guara` no longer calls `logging.basicConfig(force=True)` or
+  disables global logging levels. Host logging configuration is preserved.
+* Call `guara.configure_logging(level=logging.INFO, force=False)` to opt in to
+  Guará's default format and configure the `guara` logger.
+* `GUARA_DISABLE_LOGS` is scoped to the `guara` logger when
+  `configure_logging()` is called; unrelated loggers and global logging levels
+  remain unaffected.
+* `GUARA_DRY_RUN`, `GUARA_RETRIES_ON_FAILURE`, and `GUARA_PACING_TIME` are
+  default fallbacks resolved with explicit `None` precedence:
+  transaction policy → application policy → environment default → framework
+  default. Explicit `False` and empty tuples are honored.
+
+### Sensitive data
+
+* Sensitive parameters are recursively masked in history and logs whenever a
+  key contains (case-insensitively) `secret`, `password`, `mask`, `token`, or
+  `api_key`. Original values passed to `do()` are unchanged.
+* Exception messages and non-serializable representations are sanitized;
+  non-serializable entries are marked `replayable=False`.
+
+### History, replay, and CLI
+
+* `ExecutionHistory.load()` distinguishes JSON strings from file paths,
+  reports missing paths with `FileNotFoundError`, preserves `JSONDecodeError`
+  for malformed JSON, and raises `ReplayError` for malformed structure.
+* Loaded history reconstructs `TransactionPolicy` instances; replay does not
+  mutate caller-supplied `ExecutionHistory` objects and validates resolved
+  classes are `AbstractTransaction` subclasses.
+* Replay is a trusted-input operation: history files can import modules and
+  resolve classes named in the file.
+* Transactions defined in `__main__` or unimportable modules execute normally
+  and are recorded as non-replayable with a warning.
+* The replay CLI requires `--file`, defaults to resume behavior with
+  `--no-resume` available, supports `--parameter-overrides`, reports input
+  errors as CLI argument errors, and warns about trusted input.
+
+### Policies and execution
+
+* Policy validation logs warnings for all invalid exception tuple paths and
+  rejects booleans for `retries_on_failure` and `pacing_time`.
+* `continue_on_exceptions` returns the `Application` and finalizes failed
+  history; `abort_on_exceptions` finalizes history, runs rollback when
+  configured, and re-raises.
+* Disabled and dry-run transactions record skipped entries with `finished_at`;
+  stale dry-run/disable state no longer leaks across transactions.
+* `from_dict()` reconstructs serialized policies, `RollbackResult.to_dict()`
+  includes `errors`, and `report_on_exit` uses the configured exit message.
+
+### Assertions
+
+* All built-in assertions use explicit failure raises instead of Python
+  `assert`, so they still fail under `python -O`.
+* Chained assertions are skipped for dry-run and disabled transactions.
+* `HasKeyValue` requires exact keys and supports non-string values;
+  `HasSubset` uses equality-based membership and supports unhashable values.
+* `guara.asynchronous.it` provides the full synchronous assertion catalog,
+  delegating to shared predicate behavior via `actual.result`.
+
+### Asynchronous execution
+
+* Supported: core fluent aliases (`given`, `execute`, `expects`), optional
+  `expected` defaults, full assertion catalog, dry-run/disable/return-on-dry-run
+  policy handling, per-transaction logging/masking, and coroutine cleanup on
+  failure.
+* Not supported (deferred): contracts, undo, execution history/replay, and full
+  retry/continue/abort/rollback/pacing policy behavior.
+
+- Integrate Bakery example with LLM
+- Add examples of Beautiful Soup 
 ## 0.0.26rc4
-TBD
+* Fix issues in undo logic
+* convert Application to context manager
+* Improve _execute_contract method
+* Refactor _get_module_path to fix issue:
+* _get_module_path fragility: This function relies on sys.path and inspect.getfile. If the project is packaged or run in certain
+   virtual environments, this can return incorrect paths or fail to resolve the module, breaking the replay functionality.
+* Remove self._transaction state from Application
+* Reduce log verbosity
+* Fix issues
+* _serialize_value exception handling: The try-except block around json.dumps is a performance bottleneck if called frequently. It is
+   better to check for common types (int, str, dict, list) before falling back to repr().
+* Remove unnecessary 'act' method from sync/AbstractTransaction
+* Add tests to hide sensitive data
 
 ## 0.0.26rc3
 In this release the `requires` contracts raise exception when receives undefined parameters.
@@ -66,7 +173,7 @@ This makes execution behavior explicit while keeping the Transaction implementat
 
 ```python
 class CreateProduct(AbstractTransaction):
-    policy = TransactionPolicy(
+    execution_policy = TransactionPolicy(
         pacing_time=1,
         retries_on_failure=3,
     )
@@ -116,17 +223,12 @@ This separates the **contract of a Transaction** from its implementation.
 
 The previous precondition and postcondition mechanisms were removed in favor of this more explicit contract model.
 
-### Application Contracts
+### Contract Scope
 
-Contract conditions can also be associated with the Application orchestration layer.
-
-This makes it possible to express constraints around complete application workflows rather than only individual Transactions.
-
-The resulting architecture distinguishes between:
-
-* **Application-level contracts** — constraints around workflows
-* **Transaction-level contracts** — constraints around individual operations
-* **Transaction implementation** — the actual behavior
+Contracts are declared on transaction classes through `requires` and
+`ensures`; there is no separate application-level contract API. This keeps
+constraints attached to the transaction operations they guard while the
+`Application` remains responsible for orchestration.
 
 ### Transaction Enable / Disable
 

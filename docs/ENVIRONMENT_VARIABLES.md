@@ -1,6 +1,7 @@
 # Environment Variables
 
-Guará utilizes environment variables to manage global configurations. This allows for flexible test execution across different environments (Local, Staging, CI/CD) without the need to modify the source code.
+Guará uses environment variables for global execution defaults. Individual
+application and transaction policies take precedence when explicitly set.
 
 ---
 
@@ -8,62 +9,77 @@ Guará utilizes environment variables to manage global configurations. This allo
 
 | Variable | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `GUARA_DISABLE_LOGS` | Boolean | `false` | When enabled, logs at or bellow the level INFO are suppresed. |
-| `GUARA_DRY_RUN` | Boolean | `false` | When enabled, logs transactions without executing driver actions. |
-| `GUARA_PACING_TIME` | Integer | `0` | Defines the wait time (in seconds) between retry attempts after a transaction fails. |
-| `GUARA_RETRIES_ON_FAILURE` | Integer | `0` | Defines how many times a transaction should retry before failing. |
-| `GUARA_VERBOSE` | Boolean | `true` | When enabled, forces the logger to output detailed, verbose information for debugging purposes. |
-| `DRY_RUN` (deprecated) | Boolean | `false` | When enabled, logs transactions without executing driver actions. |
-| `RETRIES_ON_FAILURE` (deprecated) | Integer | `0` | Defines how many times a transaction should retry before failing. |
+| `GUARA_DISABLE_LOGS` | Boolean | `false` | When `guara.configure_logging()` is called and enabled, disables only the `guara` logger. |
+| `GUARA_DRY_RUN` | Boolean | `false` | Default dry-run value used when neither transaction nor application policy sets `dry_run`. |
+| `GUARA_PACING_TIME` | Integer | `0` | Default wait time (in seconds) between retry attempts. |
+| `GUARA_RETRIES_ON_FAILURE` | Integer | `0` | Default number of retries before failing. |
+| `GUARA_VERBOSE` | Boolean | `true` | Enables detailed success/parameter logging when true. |
+
+The generated values are read when Guará is imported. Set them in the process
+environment before importing `guara`.
 
 ---
 
 ## Detailed Configuration
 
-### 1. GUARA_DRY_RUN
-This variable is used to validate the flow of your automation suite without triggering actual browser or device interactions.
+### 1. `GUARA_DRY_RUN`
+
+Sets the global fallback for dry-run mode when application and transaction
+policies do not set an explicit value.
 
 * **Usage**: Set to `true` to enable.
-* **Effect**: The `is_dry_run()` utility will return `True`. Transactions will skip the `.do()` implementation and a warning will be logged: 
-  > `GUARA_DRY_RUN: True. Dry run is enabled. No action on driver.`
+* **Effect**: Transactions skip `do()`, record skipped history entries, and log
+  a dry-run warning.
+* **Precedence**: `TransactionPolicy(dry_run=...)` →
+  `ApplicationPolicy(dry_run=...)` → `GUARA_DRY_RUN` → `False`. Explicit
+  `False` policies override an enabled environment value.
 
-### 2. GUARA_RETRIES_ON_FAILURE
-This variable enables automatic recovery for flaky transactions. If a transaction fails due to an exception, the `Application.at()` method will catch it and attempt to re-run the transaction.
+### 2. `GUARA_RETRIES_ON_FAILURE`
 
-* **Usage**: Set to a positive integer (e.g., `3`).
-* **Effect**: 
-    * If a transaction fails, it will be retried up to the specified number of times.
-    * If it fails after all retry attempts, the last exception is raised.
-    * When active, the log will show: `GUARA_RETRIES_ON_FAILURE: <value>. Transactions will be retried on failure.`
+Enables automatic retry when a transaction fails with an exception allowed by
+the resolved `retry_on_exceptions` policy.
 
-### 3. GUARA_DISABLE_LOGS
-This variable disables logs at or bellow the level INFO. If a transaction fails due to an exception, this logs are still presented.
+* **Usage**: Set to a non-negative integer (for example `3`).
+* **Effect**: Failed attempts are retried up to the configured count; if all
+  attempts fail, the last exception is raised.
 
-```bash
-2026-04-15 00:23:23.010 ERROR Transaction 'HasNotStudent' failed on attempt 0
-2026-04-15 00:23:23.010 ERROR Student exists
-Traceback (most recent call last):
-  File "~/guara/transaction.py", line 85, in at
-    self._result = self._transaction.act(**kwargs)
-  File "~/guara/abstract_transaction.py", line 60, in act
-    return self.do(**kwargs)
-  File "~/guara/examples/domain_driven_design/transactions.py", line 200, in do
-    raise Exception("Student exists")
-Exception: Student exists
-```
+### 3. `GUARA_PACING_TIME`
 
-* **Usage**: Set to `true` to disable the logs. Any other value enables the log again.
-* **Effect**:
-    * If no error or exception happens, then no log is presented.
-    * If a transaction or assertion fails the errors are logged.
+Sets the default delay in seconds between retry attempts when the resolved
+policy does not specify `pacing_time`.
+
+* **Usage**: Set to a non-negative integer (for example `1`).
+
+### 4. `GUARA_DISABLE_LOGS`
+
+Scopes log disabling to Guará when `guara.configure_logging()` is called.
+
+* **Usage**: Set to `true` before import, then call
+  `guara.configure_logging()`.
+* **Effect**: The `guara` logger is disabled and does not propagate Guará log
+  records; unrelated loggers and global logging levels are not disabled.
+* Importing `guara` itself never calls `logging.basicConfig(force=True)` or
+  `logging.disable()`.
+
+### 5. `GUARA_VERBOSE`
+
+Controls whether successful transaction parameter details and assertion logs
+are emitted.
+
+* **Usage**: Set to `false` to reduce verbose success logging.
 
 ---
 
 ## How to Set Environment Variables
 
-Environment variables should be set in your shell or terminal. Guará does **not** use a `.env` file.
+Environment variables should be set in the process environment or shell.
+Guará does **not** use a `.env` file.
 
 ### Linux and macOS
+
 ```bash
 export GUARA_DRY_RUN=false
 export GUARA_RETRIES_ON_FAILURE=3
+export GUARA_PACING_TIME=1
+export GUARA_VERBOSE=true
+```

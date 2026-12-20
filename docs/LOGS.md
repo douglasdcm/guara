@@ -1,12 +1,59 @@
 # Logs
 
-The framework has a default log that reports
-* the transaction being executed, its parameters names and values
-* the assertion names, its actual (received) and expected values
-* reverted transation, if any
-* erros in transactions and assertions
+Guará uses Python's standard `logging` module. Importing `guara` does **not**
+configure the root logger, replace host handlers, or disable global logging
+levels. Host applications can configure logging however they prefer, or opt in
+to Guará's default format explicitly:
 
-**Note**: the value of parameters with `secret`, `password` or `mask` in their names is hidden in the logs by default
+```python
+import logging
+import guara
+
+guara.configure_logging(level=logging.INFO, force=False)
+```
+
+`configure_logging()` configures only the `guara` logger and its standard
+format:
+
+```text
+%(asctime)s.%(msecs)03d %(levelname)s %(message)s
+```
+
+with date format `%Y-%m-%d %H:%M:%S`. Passing `force=True` replaces only
+Guará-owned default handlers; host-attached handlers are left untouched.
+When `GUARA_DISABLE_LOGS=true` is set before import, calling
+`configure_logging()` disables only the `guara` logger; unrelated loggers and
+global logging levels remain unaffected.
+
+The framework logs:
+
+* the transaction being executed, its parameter names and values;
+* the assertion names, actual (received), and expected values;
+* reverted transactions, if any;
+* errors in transactions and assertions.
+
+## Sensitive data masking
+
+Parameter values are masked in logs and execution history when a key contains,
+case-insensitively, any of these substrings:
+
+```text
+secret
+password
+mask
+token
+api_key
+```
+
+Masking is recursive through nested dictionaries, lists, and tuples. The
+original values passed to the transaction's `do()` method remain untouched.
+Masked values are replaced with `SECRET_DEFAULT_VALUE` (`"********"`).
+
+Exception messages written to history and error logs are also sanitized so
+sensitive parameter values and key-like assignments are redacted. When a
+non-JSON-serializable parameter must be stored as text, its stored
+representation is sanitized for sensitive key-like assignments and the history
+entry is marked `replayable=False`.
 
 ```bash
 2026-04-15 01:19:41.635 INFO Running transaction 'Login'
@@ -54,15 +101,17 @@ Traceback (most recent call last):
 Exception: Student exists
 ```
 
-
 ## Logs in test execution
-It is recommended to use `pytest`
+
+It is recommended to use `pytest`:
 
 ```bash
 # Executes reporting the complete log
 python -m pytest
 ```
-Options of logging can be customized through your `pytest.ini` file. Refer to [Pytest documentaion](https://docs.pytest.org/en/stable/how-to/logging.html).
+
+Options of logging can be customized through your `pytest.ini` file. Refer to
+[Pytest documentation](https://docs.pytest.org/en/stable/how-to/logging.html).
 
 ```ini
 # pytest.ini
@@ -74,4 +123,4 @@ log_cli_level = INFO
 asyncio_default_fixture_loop_scope="function"
 ```
 
-The logs can be viewed using [Allure reporter](https://pypi.org/project/allure-pytest/)
+The logs can be viewed using [Allure reporter](https://pypi.org/project/allure-pytest/).

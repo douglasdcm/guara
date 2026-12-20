@@ -127,3 +127,65 @@ Transaction
 TransactionPolicy
     Execution mechanics
 ```
+
+---
+
+## Execution Order and Contract Arguments
+
+For each transaction execution, contracts run in this order:
+
+```text
+requires contracts
+    ↓
+do() (with retries according to policy)
+    ↓
+ensures contracts (once, outside retry loop)
+    ↓
+history marked succeeded / undo stack registration
+```
+
+* `requires` contracts receive the same keyword arguments as the main
+  transaction's `do()`.
+* `ensures` contracts receive the transaction keyword arguments plus
+  `result` (the value returned by `do()`).
+* Contract keyword arguments are bound against the contract's `do()`
+  signature before the contract executes. Missing or unexpected contract
+  parameters raise `TypeError` rather than a contract error.
+
+## Contract Errors
+
+Contract failures use a dedicated hierarchy exported from
+`guara.transaction`:
+
+```text
+ContractError
+├── PreconditionError   # requires failure
+└── PosconditionError   # ensures failure
+```
+
+```python
+from guara.transaction import ContractError
+
+try:
+    app.at(CreateOrder, **kwargs)
+except ContractError as error:
+    print(type(error).__name__)
+    print(error.__cause__)
+```
+
+The original exception raised by a contract is available as
+`error.__cause__`.
+
+## Failure and Rollback Semantics
+
+* A failed `requires` contract raises `PreconditionError`, records the
+  transaction history entry as failed, and does not execute the main `do()`.
+* All `ensures` contracts run once after `do()` succeeds, outside the retry
+  loop. A failed postcondition raises `PosconditionError` and does not retry
+  `do()`.
+* A postcondition failure marks history failed, adds no undo entry, and calls
+  `undo()` directly when `rollback_on_failure` is enabled.
+* History is marked succeeded and the transaction is appended to the undo
+  stack only after every postcondition passes.
+* Contracts are synchronous-only; asynchronous transactions do not currently
+  execute `requires`/`ensures` contracts.

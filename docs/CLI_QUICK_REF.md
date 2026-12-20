@@ -1,30 +1,49 @@
 # Command Line (CLI) – Quick Reference
+
 ## Replay
 
 Previously recorded executions can be replayed using the Guará CLI.
 
 ```bash
-PYTHONPATH=$(pwd) guara replay -f execution.json
+PYTHONPATH=$(pwd) guara replay --file execution.json
 ```
 
-A specific execution can be selected:
+A specific execution can be selected by its recorded transaction ID:
 
 ```bash
-PYTHONPATH=$(pwd) guara replay -f execution.json -i <execution-id>
+PYTHONPATH=$(pwd) guara replay --file execution.json --id <transaction-id>
 ```
 
 ## Resume
 
-A replay can resume from a specific transaction or execution identifier.
+Resume is the default replay behavior. Starting from a selected transaction
+continues through subsequent transactions in the history.
 
 ```bash
 PYTHONPATH=$(pwd) guara replay \
-    -f execution.json \
-    -i <execution-id> \
-    --resume
+    --file execution.json \
+    --id <transaction-id>
 ```
 
-This is useful when previous transactions have already completed and should not be executed again.
+Use `--no-resume` to replay only the selected transaction:
+
+```bash
+PYTHONPATH=$(pwd) guara replay \
+    --file execution.json \
+    --id <transaction-id> \
+    --no-resume
+```
+
+## Parameter Overrides
+
+Masked parameters (such as secrets in history) must be supplied through a JSON
+override file keyed by transaction identifier (`module.ClassName`):
+
+```bash
+PYTHONPATH=$(pwd) guara replay \
+    --file execution.json \
+    --parameter-overrides overrides.json
+```
 
 ## Driver Injection
 
@@ -32,47 +51,28 @@ A driver can be supplied when replaying an execution.
 
 ```bash
 PYTHONPATH=$(pwd) guara replay \
-    -f execution.json \
-    -d drivers:create_driver
+    --file execution.json \
+    --driver drivers:create_driver
 ```
 
 The driver is provided at runtime rather than stored in the execution history.
+The format is `module.path:attribute`, for example `drivers:create_driver`.
 
-The format is:
+## Trusted Input Warning
 
-```text
-module.path:attribute
-```
+Replay imports modules and resolves transaction classes named in the history
+file. Treat history files as trusted input; the CLI emits a warning before
+replaying.
 
-For example:
-
-```text
-drivers:create_driver
-```
-
-The attribute can represent a driver class or factory.
-
-## CLI
-
-The main CLI command is:
-
-```bash
-guara --help
-```
-
-Available commands:
+## CLI Options
 
 ```text
-guara replay
-```
-
-Replay options:
-
-```text
--f, --file       JSON transaction log to replay
--i, --id         Transaction identifier or execution hash
--r, --resume     Resume from the selected execution
--d, --driver     Python path to driver class or factory
+-f, --file FILE                 JSON transaction log to replay (required)
+-i, --id ID                     Recorded transaction ID to target
+-r, --resume                    Resume from the selected transaction (default)
+--no-resume                     Replay only the selected transaction
+-o, --parameter-overrides FILE  JSON parameter overrides by identifier
+-d, --driver DRIVER             Python path to driver class or factory
 ```
 
 Example:
@@ -81,6 +81,9 @@ Example:
 PYTHONPATH=$(pwd) guara replay \
     --file execution.json \
     --id 8f4c2a \
-    --resume \
+    --parameter-overrides overrides.json \
     --driver drivers:create_driver
 ```
+
+Missing or unreadable files and invalid JSON produce a CLI argument error
+without a traceback.

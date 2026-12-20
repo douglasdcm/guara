@@ -21,6 +21,27 @@ The built-in classes `OpenApp` and `CloseApp` are here just for compatibility wi
 
 There is a subtle change in `asserts` method. In this design the `actual` is an `AbstractTransaction`. Internally the method gets the `AbstractTransaction.result` and compares it against the expected value.
 
+## Supported asynchronous features
+
+The asynchronous API (`guara.asynchronous.transaction.Application`) supports:
+
+* Core fluent execution methods and aliases: `at`, `given`, `execute`, `when`, `and_`, `so`.
+* Fluent assertions: `asserts`, `expects`, and `then` (with optional `expected`, defaulting to `None`).
+* The full assertion catalog in `guara.asynchronous.it`, matching every synchronous assertion in `guara.it` and delegating to the same predicate behavior against `actual.result`.
+* `perform()` execution with queue cleanup and coroutine closing on failure.
+* Policy handling for `dry_run`, `disable`, and `return_on_dry_run` via `ApplicationPolicy`/`TransactionPolicy`, including legacy `Application(dry_run=..., disable=...)` arguments and `AbstractTransaction.return_on_dry_run` fallback.
+* Per-transaction metadata isolation for multi-transaction chains, including sanitized/masked logging and sanitized exception details.
+* Assertion suppression when the current transaction is disabled or in dry-run mode.
+
+## Unsupported asynchronous features
+
+The following synchronous capabilities are intentionally deferred and are **not** supported by the asynchronous API:
+
+* Transaction contracts (`requires` and `ensures` are not executed).
+* Undo and rollback (`undo()` is not implemented on the asynchronous `Application`).
+* Execution history, `dump_history()`, and replay.
+* Full retry, continue, abort, rollback, and pacing policy behavior (`retries_on_failure`, `retry_on_exceptions`, `continue_on_exceptions`, `abort_on_exceptions`, `rollback_on_failure`, `pacing_time`).
+
 ## Examples
 
 ```python

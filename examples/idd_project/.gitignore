@@ -1,9 +1,10 @@
+book/*
 dump.json
 report.html
 *.sqlite
 **/*.db
 .vscode
-data*
+data/
 .stestr
 captures
 

@@ -8,14 +8,14 @@ from pytest import mark
 from examples.linux_desktop.dogtail.assertions import this
 from examples.linux_desktop.dogtail.screens import calculator, setup
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
-@mark.skipif(not is_dry_run(), reason="Dry run is disabled")
+@mark.skipif(not GUARA_DRY_RUN, reason="Dry run is disabled")
 class TestLinuxCalculatorWithDogtail:
     def setup_method(self, method):
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             from dogtail.procedural import focus, run
             from dogtail.tree import root
 

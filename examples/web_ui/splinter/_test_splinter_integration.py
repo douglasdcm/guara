@@ -10,7 +10,7 @@ from splinter import Browser
 from examples.web_ui.splinter import home, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
 class TestSplinterIntegration:
@@ -22,7 +22,7 @@ class TestSplinterIntegration:
     def setup_method(self, method):
         file_path = pathlib.Path(__file__).parent.parent.resolve()
         browser = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             browser = Browser("chrome", headless=True)
         self._app = Application(browser)
         self._app.at(setup.OpenSplinterApp, url=f"file:///{file_path}/sample.html")

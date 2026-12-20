@@ -3,7 +3,7 @@ from pytest import mark
 from examples.windows_desktop.winappdriver import calculator, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
 class ItShows(it.IAssertion):
@@ -19,11 +19,11 @@ class ItShows(it.IAssertion):
         assert actual.child(str(expected)).showing
 
 
-@mark.skipif(not is_dry_run(), reason="Dry run is disabled")
+@mark.skipif(not GUARA_DRY_RUN, reason="Dry run is disabled")
 class TestWindowsCalculatorWithWinAppDriver:
     def setup_method(self, method):
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             # Lazy import as Appium needs local resources
             from appium import webdriver
             from appium.options.windows import WindowsOptions

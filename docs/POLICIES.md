@@ -6,9 +6,9 @@ A transaction can define its execution policy as part of its class configuration
 
 ```python
 class MyTransaction(AbstractTransaction):
-    policy = TransactionPolicy(
+    execution_policy = TransactionPolicy(
         pacing_time=1,
-        retries=3,
+        retries_on_failure=3,
         retry_on_exceptions=(SomeException,),
     )
 
@@ -47,14 +47,39 @@ Transaction
 The policy is execution infrastructure; it should not contain business rules.
 
 ```python
+from guara.policy import ApplicationPolicy
+
+
 Application(
-        execution_policy=ApplicationPolicy(
-            dry_run=True,
-            retry_on_exceptions=(PermissionError, ConnectionAbortedError)
-        )
+    execution_policy=ApplicationPolicy(
+        dry_run=True,
+        retry_on_exceptions=(PermissionError, ConnectionAbortedError),
     )
-    ...
+)
 ```
+
+## Policy Precedence
+
+Each policy field is resolved independently using explicit `None` checks:
+
+```text
+TransactionPolicy field (non-None)
+    ↓
+ApplicationPolicy field (non-None)
+    ↓
+Environment/global default (for example GUARA_DRY_RUN)
+    ↓
+Framework default
+```
+
+Explicit `False` values and empty tuples are real values, not "unset". For
+example, `TransactionPolicy(retry_on_exceptions=())` disables retries even
+when the application or environment enables them, and
+`ApplicationPolicy(dry_run=False)` overrides `GUARA_DRY_RUN=true`.
+
+Policy values are validated when constructed. Invalid values log a warning and
+reset to `None`; booleans are rejected for integer fields such as
+`retries_on_failure` and `pacing_time`.
 
 ## Dry Run
 
@@ -76,14 +101,18 @@ The feature is also available for asynchronous transaction execution.
 ```python
 Application(
     execution_policy=ApplicationPolicy(dry_run=True)
-    )
-    ...
+)
 
 class MyTransaction(AbstractTransaction):
     execution_policy = TransactionPolicy(dry_run=False)
     def do(self):
         ...
 ```
+
+Dry-run transactions skip `do()` and record a skipped history entry. A
+transaction policy's `return_on_dry_run` value (or exception instance to
+raise) controls the result during dry run. Chained assertions are suppressed
+for dry-run and disabled transactions.
 
 ### Dry Run vs. Disable
 
@@ -114,10 +143,7 @@ Send notification
 The workflow can therefore be configured independently from whether individual transactions are enabled.
 
 ```python
-Application(
-    execution_policy=ApplicationPolicy(disable=True)
-    )
-    ...
+Application(execution_policy=ApplicationPolicy(disable=True))
 ```
 
 ## Disabling Transactions
@@ -223,3 +249,31 @@ class MyTransaction(AbstractTransaction):
 
     def do(self): ...
 ```
+
+## Continue, Abort, and Rollback Policies
+
+```python
+Application(
+    execution_policy=ApplicationPolicy(
+        continue_on_exceptions=(KeyError,),
+        abort_on_exceptions=(PermissionError,),
+        rollback_on_failure=True,
+    )
+)
+```
+
+* `continue_on_exceptions` logs a warning, suppresses the matching exception,
+  finalizes history as failed, and returns the `Application` for chaining.
+* `abort_on_exceptions` logs an error, finalizes history as failed, runs
+  `undo()` when `rollback_on_failure` is enabled, and re-raises the original
+  exception.
+* `rollback_on_failure` also invokes `undo()` for failed transactions and for
+  postcondition contract failures.
+
+## Asynchronous Support
+
+The asynchronous `Application` honors `dry_run`, `disable`, and
+`return_on_dry_run` policy fields (including legacy `dry_run`/`disable`
+constructor arguments). Full retry, continue, abort, rollback, and pacing
+policy behavior remains unsupported in the asynchronous API and is documented
+in [ASYNC.md](ASYNC.md).

@@ -135,6 +135,23 @@ The resulting model is:
             dump                 replay
 ```
 
+## Contract Error and Execution Semantics
+
+* `requires` runs before `do()`. A failed precondition raises
+  `PreconditionError` (a `ContractError` subclass) with the original exception
+  as `__cause__`, skips `do()`, and records failed history.
+* `ensures` runs once after `do()` succeeds, outside the retry loop. A failed
+  postcondition raises `PosconditionError` (a `ContractError` subclass) with
+  the original exception as `__cause__`; it does not retry `do()`, marks
+  history failed, does not register an undo entry, and invokes rollback when
+  `rollback_on_failure` is configured.
+* Contract keyword arguments are validated against each contract's `do()`
+  signature; signature mismatches remain `TypeError`.
+* History is marked succeeded and the transaction is added to the undo stack
+  only after all postconditions pass.
+* Async execution defers contracts, undo, history/replay, and full
+  retry/continue/abort/rollback/pacing policies.
+
 
 ## Architectural Value
 

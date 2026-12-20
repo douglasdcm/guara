@@ -10,16 +10,16 @@ from pytest import mark
 from examples.web_ui.browserist import home, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
-@mark.skipif(not is_dry_run(), reason="Dry run is disabled")
+@mark.skipif(not GUARA_DRY_RUN, reason="Dry run is disabled")
 class TestBrowseristIntegration:
     def setup_method(self, method):
 
         file_path = Path(__file__).parent.parent.resolve()
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             # Lazy import as Browserist is not compatible with Python 3.7
             from browserist import Browser, BrowserSettings
 

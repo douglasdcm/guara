@@ -10,7 +10,13 @@ from pytest import raises
 
 from guara import it
 from guara.policy import ApplicationPolicy, TransactionPolicy
-from guara.transaction import AbstractTransaction, Application
+from guara.transaction import (
+    AbstractTransaction,
+    Application,
+    ContractError,
+    PosconditionError,
+    PreconditionError,
+)
 
 
 class Error(Exception):
@@ -95,7 +101,7 @@ def test_transaction_raises_error_when_run_requires():
         IsUserLoggedInRaisesError,
     ]
     t.ensures = []
-    with raises(Error):
+    with raises(PreconditionError) as exception_info:
         Application().at(
             t,
             name="foo",
@@ -104,6 +110,8 @@ def test_transaction_raises_error_when_run_requires():
             sold_by_weight=False,
             r=Repository(),
         ).expects(it.IsTrue)
+    assert isinstance(exception_info.value, ContractError)
+    assert isinstance(exception_info.value.__cause__, Error)
 
 
 def test_transaction_run_ensures_as_contract_in_main_operation():
@@ -130,7 +138,7 @@ def test_transaction_raises_error_when_run_ensures():
         ProductExistsRaisesError,
     ]
 
-    with raises(Error):
+    with raises(PosconditionError) as exception_info:
         Application().at(
             t,
             name="foo",
@@ -139,6 +147,8 @@ def test_transaction_raises_error_when_run_ensures():
             sold_by_weight=False,
             r=Repository(),
         ).expects(it.IsTrue)
+    assert isinstance(exception_info.value, ContractError)
+    assert isinstance(exception_info.value.__cause__, Error)
 
 
 class CreateProductWithInnerContract(AbstractTransaction):
@@ -221,9 +231,10 @@ def test_contract_ignores_exceeding_parameters():
 
 
 def test_contract_ignores_exceeding_parameters_and_raise_exception():
-    with raises(Error):
+    with raises(PreconditionError) as exception_info:
         app = Application()
         (app.execute(MainTransaction, param1="jojo", param2="bla", extra_param="nay"))
+    assert isinstance(exception_info.value.__cause__, Error)
 
 
 class ContractWithParameter(AbstractTransaction):

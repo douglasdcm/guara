@@ -10,6 +10,7 @@ handle web transactions in an automated browser.
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from guara.policy import TransactionPolicy
@@ -36,11 +37,17 @@ class AbstractTransaction:
     return_on_dry_run = None
     """(bool) Wheter the executions of the application hits the driver (False) or not (True)."""
 
+    requires: list[Any] = []  # noqa
+    """A state required by the transaction before execution."""
+
+    ensures: list[Any] = []  # noqa
+    """A state ensured by the transaction after execution."""
+
     execution_policy = TransactionPolicy()
     """Defines how the transaction is executed."""
 
     @property
-    def __name__(self) -> property:
+    def __name__(self) -> str:
         """
         The name of the transaction being implemented.
         """
@@ -55,6 +62,10 @@ class AbstractTransaction:
             driver: (Any): It is the driver that controls a user-interface.
         """
         self._driver: Any = driver
+        self.requires = list(getattr(self, "requires", None) or [])
+        self.ensures = list(getattr(self, "ensures", None) or [])
+        policy = getattr(self, "execution_policy", None) or TransactionPolicy()
+        self.execution_policy = copy.copy(policy)
 
     async def do(self, **kwargs: dict[str, Any]) -> Any:
         """

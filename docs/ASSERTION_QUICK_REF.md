@@ -62,8 +62,34 @@
 
 ## Advanced Assertions
 
-| Assertion   | Description                                      |
-| ----------- | ------------------------------------------------ |
-| Satisfies   | Checks if actual satisfies a custom condition    |
-| IsSortedAs  | Checks if actual matches expected order          |
-| HasKeyValue | Checks if a dictionary contains a key-value pair |
+| Assertion   | Description                                                |
+| ----------- | ---------------------------------------------------------- |
+| Satisfies   | Checks if actual satisfies a custom condition              |
+| IsSortedAs  | Checks if actual matches expected order                    |
+| HasKeyValue | Checks if a dictionary contains every expected key/value   |
+
+### `HasKeyValue` semantics
+
+`HasKeyValue` requires every key in `expected` to exist in `actual` with an
+equal value. Key matching is exact and values may be non-strings (numbers,
+lists, dictionaries, `None`, etc.).
+
+### `HasSubset` semantics
+
+`HasSubset` uses equality-based membership, so it supports unhashable items
+such as dictionaries and lists. Order and duplicate counts do not affect the
+result.
+
+---
+
+## Assertion behavior
+
+- Assertions use explicit failure checks rather than Python `assert`
+  statements, so they still raise `AssertionError` when running with
+  `python -O`.
+- Chained assertions are skipped when the effective `dry_run` or `disable`
+  policy is true. Normal transactions still validate assertions.
+- `IAssertion.validates` also honors the global `GUARA_DRY_RUN` environment
+  setting for standalone assertion usage.
+- `guara.asynchronous.it` exposes the full assertion catalog, delegating to
+  the same predicate behavior against `actual.result`.

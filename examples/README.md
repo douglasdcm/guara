@@ -31,7 +31,7 @@ This module presents how Guará integrates with Appium for mobile automation. It
 
 ## unit_test
 
-This module illustrates how Guará can be used for unit testing. It focuses on validating isolated logic using transactions and assertions, providing a consistent approach even at the lowest level of testing.
+The unit-test examples live in [`tests/unit_test/test_unit_app_examples`](../tests/unit_test/test_unit_app_examples). They illustrate how Guará can be used for unit testing, focusing on validating isolated logic using transactions and assertions, providing a consistent approach even at the lowest level of testing.
 
 ## web_ui
 

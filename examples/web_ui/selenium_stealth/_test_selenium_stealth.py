@@ -10,7 +10,7 @@ from selenium_stealth import stealth
 from examples.web_ui.selenium_stealth import home, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 
 @pytest.mark.skip(reason="Selenium Stealth tests failing in pipeline.")
@@ -22,7 +22,7 @@ class TestSeleniumStealthIntegration:
 
     def setup_method(self, method):
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             options = webdriver.ChromeOptions()
             options.add_argument("--disable-blink-features=AutomationControlled")
             options.add_argument("--headless=new")

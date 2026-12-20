@@ -11,7 +11,7 @@ from selenium import webdriver
 from examples.web_ui.selenium.advanced import contact, home, info, setup
 from guara import it
 from guara.application import Application
-from guara.utils import is_dry_run
+from guara.constants import GUARA_DRY_RUN
 
 FILE_PATH = Path(__file__).parent.resolve()
 
@@ -19,7 +19,7 @@ FILE_PATH = Path(__file__).parent.resolve()
 class TestJobMatchTransactions:
     def setup_method(self, method):
         driver = None
-        if not is_dry_run():
+        if not GUARA_DRY_RUN:
             options = webdriver.ChromeOptions()
             options.add_argument("--headless=new")
             driver = webdriver.Chrome(options=options)
@@ -76,7 +76,7 @@ def setup_application():
         "implicitly_wait": 0.5,
     }
     driver = None
-    if not is_dry_run():
+    if not GUARA_DRY_RUN:
         options = webdriver.ChromeOptions()
         options.add_argument("--headless=new")
         driver = webdriver.Chrome(options=options)

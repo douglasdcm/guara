@@ -5,7 +5,7 @@
 
 import logging
 
-from pytest import mark
+from pytest import mark, raises
 
 from guara.asynchronous.transaction import (
     AbstractTransaction as AsyncAbstractTransaction,
@@ -30,10 +30,25 @@ def test_reports_message_when_application_starts(caplog):
 
 def test_reports_message_when_application_finishes(caplog):
     caplog.set_level(logging.INFO)
-    expected = "Application finished"
+    expected = "custom application exit message"
     with Application(report_on_exit=expected) as app:
-        app.at(MyTransaction).at(MyTransaction)
+        app.at(MyTransaction)
     assert expected in caplog.text
+    assert "Finished Application" in caplog.text
+
+
+def test_application_exit_returns_falsey_value_and_propagates_exceptions():
+    app = Application(report_on_init="init message", report_on_exit="exit message")
+    with raises(RuntimeError, match="boom"):
+        with app as entered:
+            assert entered is app
+            raise RuntimeError("boom")
+
+
+def test_application_exit_only_uses_report_on_exit():
+    app = Application(report_on_init="only init", report_on_exit=None)
+    assert app._report_on_exit is None
+    assert app.__exit__(None, None, None) is None
 
 
 class AsyncMyTransaction(AsyncAbstractTransaction):
