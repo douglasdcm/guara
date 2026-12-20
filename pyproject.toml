@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "guara"
-version = "0.0.26rc4"
+version = "0.0.26rc5"
 authors = [
   { name="Douglas Cardoso", email="29078346+douglasdcm@users.noreply.github.com" },
 ]
