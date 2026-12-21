@@ -4,7 +4,7 @@
 
 A code and test audit found verified correctness, security, and sync/async parity defects across Guará's execution engine, contracts, policies, history/replay, assertions, CLI, and logging setup. Several defects break normal usage (transactions defined in `__main__`, assertions under `python -O`, sensitive data leaks, corrupted history/replay, async state overwrites) and are currently untested because the existing unit suite passes.
 
-This change fixes all audited issues in dependency and criticality order so the framework is reliable, safe, and consistent before further 0.0.26 work.
+This change fixes all audited issues in dependency and criticality order so the framework is reliable, safe, and consistent before further 0.0.27 work.
 
 ## What Changes
 
