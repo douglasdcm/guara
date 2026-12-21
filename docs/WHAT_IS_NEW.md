@@ -1,4 +1,8 @@
 # What's New
+## 0.0.26
+
+Add link to IDD book.
+
 ## 0.0.26rc5
 
 ### Framework Reliability Fixes
