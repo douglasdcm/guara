@@ -10,6 +10,10 @@ It allows you to write production code and tests as **executable domain language
 
 Instead of focusing only on technical assertions, Guará enables you to describe **business scenarios as code**, making production code and tests readable by developers and domain experts.
 
+## 📚 Book: Intent-Driven Design
+
+Explore **Intent-Driven Design (IDD)** and **Page Transactions**, the ideas behind Guará, in the book [Intent-Driven Design](https://leanpub.com/intent-driven-design-4dac4fad78a40f53).
+
 ## Core Idea
 
 Guará turns code into **business narratives**:
