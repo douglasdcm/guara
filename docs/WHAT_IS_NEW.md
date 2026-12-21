@@ -1,5 +1,5 @@
 # What's New
-## 0.0.26
+## 0.0.27
 
 Add link to IDD book.
 
